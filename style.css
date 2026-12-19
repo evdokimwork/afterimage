@@ -253,3 +253,67 @@ header .global-search-ui input{min-height:42px}
 header .global-suggestions{top:calc(100% + 8px);max-height:min(330px,44vh);max-height:min(330px,44dvh)}
 .global-manual{display:block;min-height:40px;width:100%;border:0;background:none!important;font-size:12px;color:#babcdf;letter-spacing:0;border-top:1px solid #ffffff15}
 @media(max-width:350px){.library-filterbar{grid-template-columns:34px repeat(4,minmax(0,1fr));gap:3px}.library-filterbar button{font-size:10px;gap:2px}.library-categories button{font-size:10px}.library-categories{padding:3px}}
+
+/* 0.9.9.1: input geometry is stable during focus; only background and icon animate. */
+body header.library-header .global-search-ui{height:44px;min-height:44px;box-sizing:border-box;opacity:1;transform:none;transition:none;background:transparent;border:0;visibility:hidden;pointer-events:none}
+body header.library-header.global-search-open .global-search-ui{visibility:visible;pointer-events:auto}
+body header.library-header .global-search-ui::before{content:'';position:absolute;inset:0;z-index:-1;background:#232432f7;border:1px solid #ffffff33;border-radius:24px;transform:scaleX(.06);transform-origin:right center;opacity:0}
+body header.library-header.global-search-open .global-search-ui::before{transform:none;opacity:1;transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .18s}
+body header.library-header .global-search-ui input{height:44px;min-height:0;margin:0;padding:0;border:0;line-height:normal;font-size:16px;appearance:none;-webkit-appearance:none}
+body header.library-header .global-search-ui>button{width:36px;height:36px;min-height:0;margin:0;padding:0;border:0!important;background:transparent!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+body header.library-header .global-suggestions{background:#20212cfa!important}
+.update-ready{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 10px);z-index:1000;width:max-content;max-width:calc(100% - 24px);padding:10px 16px;min-height:44px;background:#30324a;color:white;border:1px solid #c0b9ee70;border-radius:24px;box-shadow:0 10px 30px #0008;font-size:13px;font-weight:600}
+@media(prefers-reduced-motion:reduce){body header.library-header.global-search-open .global-search-ui::before{transition:none}}
+body #nav{display:grid!important;grid-template-columns:repeat(3,1fr)!important}
+body #nav button{width:100%!important}
+.homefind{position:relative;z-index:6;margin:0 0 16px}
+.homefind input{font-size:16px!important}
+.homefind input::placeholder{font-size:clamp(11px,3.35vw,15px)}
+header .hubgear{margin-left:auto;margin-right:8px;display:grid;place-items:center}
+header.global-search-open .hubgear{visibility:hidden}
+.hub .identity{display:grid;grid-template-columns:82px 1fr;align-items:center;gap:16px;overflow-wrap:anywhere}
+.hub .avatar{width:82px;height:82px;border-radius:50%;overflow:hidden;padding:0}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.hub h1{font-size:26px;margin:0}
+.hub p{margin:6px 0;line-height:1.45;font-size:14px}
+.counts,.subnav{display:flex;margin:18px 0;align-items:center;text-align:center}
+.counts div{flex:1;font-size:12px;color:#ceceda}
+.counts b{display:block;font-size:21px;margin-bottom:3px}
+.editme,#seenNow{width:100%;min-height:44px;background:#ffffff12;border:1px solid #ffffff24;border-radius:18px}
+#seenNow{margin:12px 0 18px;font-size:16px}
+.subnav{border-bottom:1px solid #ffffff21}
+body .hub .subnav button{flex:1;min-width:0;font-size:14px;padding:12px 0;background:none!important;box-shadow:none!important;border:0!important;border-radius:0;color:#a6a6b9}
+body .hub .subnav button[aria-pressed=true]{color:white;border-bottom:2px solid #cdc5ff!important}
+body .hub .kinds button{font-size:12px}
+.hub .rank{display:grid;align-items:center;grid-template-columns:22px 38px 1fr auto;gap:10px;width:100%;text-align:left;padding:8px;background:#ffffff09;margin-bottom:6px;overflow-wrap:anywhere}
+.rank .poster{width:38px;height:56px;object-fit:cover}
+.rank b{color:#ffd4ad}
+.veil,.breakdown{border-radius:24px;overflow:hidden;background:#1b1b25;border:1px solid #ffffff1f;margin:12px 0}
+.veil summary{display:block;cursor:pointer}
+.veil summary::-webkit-details-marker{display:none}
+.veil strong{display:block;padding:14px 18px}
+.veil strong:after{content:'⌄';float:right}
+.veil[open] strong:after{content:'⌃'}
+.hub .veil p{padding:0 18px 16px;color:#cccddd}
+.silk{position:relative;overflow:hidden;isolation:isolate;background:#090914;aspect-ratio:1.65}
+.silk canvas,.silk:before,.silk:after{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.silk canvas{mix-blend-mode:screen;animation:swirl 12s ease-in-out infinite alternate;opacity:.85}
+.silk canvas:nth-child(2){animation-duration:17s;animation-direction:alternate-reverse}
+.silk canvas:nth-child(3){animation-duration:21s;animation-delay:-8s}
+.silk:before{content:'';background:radial-gradient(ellipse,#44346b66,transparent 72%)}
+.silk:after{content:'';background:url(grain.svg);opacity:.45;mix-blend-mode:screen}
+@keyframes swirl{from{transform:scale(1.15) translate(-5%,3%) rotate(-2deg)}to{transform:scale(1.25) translate(6%,-5%) rotate(5deg)}}
+@media(prefers-reduced-motion:reduce){.silk canvas{animation:none}}
+.totals{font-size:14px;text-align:center;margin:20px auto}
+.breakdown{padding:16px;background:linear-gradient(125deg,#282834dc,#15151ce8)}
+.breakdown>div{display:flex;align-items:center;gap:10px}
+.breakdown svg{width:24px;height:24px;color:var(--ink)}
+.breakdown b{margin-left:auto;color:var(--ink)}
+.breakdown .meter{height:5px;margin:12px 0;background:#ffffff12;border-radius:9px}
+.meter i{height:100%;border-radius:10px;background:var(--ink);box-shadow:0 0 10px var(--ink)}
+body main>header .hubgear{position:absolute;right:52px;top:0;margin:0;width:44px;height:44px}
+.silk{height:clamp(180px,54vw,360px)}
+.hub .covers>button.poster{height:clamp(125px,39vw,310px)}
+.hub .covers>button.media{min-width:0}
+.hub .covers>button.media>b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body .homefind input{font-size:16px!important}
