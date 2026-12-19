@@ -1,6 +1,80 @@
-(()=>{'use strict';let grain=.6,t=0,last=0,p=0, palettes=[[[0,48,255],[0,180,255],[130,190,255]]];const reduced=matchMedia('(prefers-reduced-motion: reduce)');const fields=new WeakMap();function field(el,cls){let f=fields.get(el);if(!f||f.c.parentElement!==el){let c=document.createElement('canvas');c.className=cls;c.setAttribute('aria-hidden','true');el.prepend(c);f={c,ctx:c.getContext('2d',{alpha:false}),w:0,h:0,born:performance.now()};fields.set(el,f)}return f}function rgb(el,key,fallback){let s=el.style.getPropertyValue(key),m=s.match(/\d+/g);return s.startsWith('rgb')&&m?.length>=3?m.slice(0,3).map(Number):/^#[0-9a-f]{6}$/i.test(s.trim())?s.trim().slice(1).match(/../g).map(x=>parseInt(x,16)):fallback}function vivid(a){let min=Math.min(...a),max=Math.max(...a);if(max-min<20)return [0,150,255];return a.map(v=>Math.round((v-min)/(max-min)*220+15))}
-function size(f){let r=f.c.getBoundingClientRect();if(!r.width||!r.height)return false;let w=Math.min(480,Math.round(r.width*1.1)),h=Math.min(760,Math.round(r.height*1.1));if(w!==f.w||h!==f.h){f.w=f.c.width=w;f.h=f.c.height=h;f.im=f.ctx.createImageData(w,h);f.noise=Float32Array.from({length:w*h},()=> (Math.random()-.5)*68); }return true}function draw(f,kind){if(!size(f))return;let {w,h,im,noise}=f,d=im.data,pal=palettes[p],progress=reduced.matches?1:Math.min(1,(performance.now()-f.born)/800),spread=1-Math.pow(1-progress,3);for(let y=0;y<h;y++){let v=y/h;for(let x=0;x<w;x++){let u=x/w,k=(y*w+x)*4,R=5,G=5,B=7,a=0;if(kind==='detail'||kind==='victory'){let dx=(u-.5)*1.25/(.24+.76*spread),dy=(v+.005)*.95/(.035+.965*spread),ang=Math.atan2(dy,dx),r=Math.hypot(dx,dy)*(1+.09*Math.sin(ang*3+t)+.05*Math.cos(ang*5-t)),c=Math.exp(-r*r*8),b=Math.exp(-Math.pow(r-.23,2)*32)*.65,e=Math.exp(-r*r*2.7)*.22;a=c+b+e;R+=pal[2][0]*c*.65+pal[1][0]*b+pal[0][0]*e;G+=pal[2][1]*c*.65+pal[1][1]*b+pal[0][1]*e;B+=pal[2][2]*c*.65+pal[1][2]*b+pal[0][2]*e}else if(kind==='duel'){let l=Math.exp(-((u*.95)**2+(v*2.7)**2)*7),r=Math.exp(-(((1-u)*.95)**2+(v*2.7)**2)*7);let L=rgb(f.c.parentElement,'--left1',[220,65,45]),Q=rgb(f.c.parentElement,'--right1',[20,155,235]);R+=L[0]*l+Q[0]*r;G+=L[1]*l+Q[1]*r;B+=L[2]*l+Q[2]*r;a=l+r}else{let promo=kind==='promo',cx=promo?.78:.72,cy=promo?.45:.20,dx=(u-cx-.065*Math.sin(t+v*5))*1.15,dy=(v-cy-.06*Math.cos(t*.8+u*5))*(promo?1:1.65),ang=Math.atan2(dy,dx),r=Math.hypot(dx,dy)*(1+.19*Math.sin(ang*3+t)+.09*Math.cos(ang*5-t*.7)),hot=Math.exp(-r*r*65),red=Math.exp(-Math.pow(r-.12,2)*65),vio=Math.exp(-Math.pow(r-.26,2)*50),blue=Math.exp(-Math.pow(r-.40,2)*38),fade=promo?1:Math.exp(-v*1.7);R+=(255*hot+255*red*.8+115*vio)*fade;G+=(190*hot+32*red+55*blue)*fade;B+=(15*hot+65*red+235*vio+255*blue)*fade;a=(hot+red+vio+blue)*fade}if(kind==='detail'||kind==='victory'){R=5+(R-5)*spread;G=5+(G-5)*spread;B=7+(B-7)*spread;a*=spread}let n=noise[y*w+x]*grain*(.12+.88*Math.min(1,a));d[k]=R+n;d[k+1]=G+n;d[k+2]=B+n;d[k+3]=255}}f.ctx.putImageData(im,0,0)}
-function loader(c,now){let f=fields.get(c);if(!f){let ctx=c.getContext('2d'),w=c.width,h=c.height;f={ctx,w,h,im:ctx.createImageData(w,h),noise:Float32Array.from({length:w*h},()=>Math.random()-.5)};fields.set(c,f)}let {ctx,w,h,im,noise}=f,d=im.data,a=reduced.matches?0:now*.0015;for(let y=0;y<h;y++)for(let x=0;x<w;x++){let u=(x-w/2)/(w*.34),v=(y-h/2)/(h*.34),r=Math.hypot(u,v),p=Math.atan2(v,u),edge=.75+.1*Math.sin(p*3+a)+.08*Math.cos(p*2-a*.7),m=Math.max(0,Math.min(1,(edge-r)*4)),g=Math.exp(-((u-.22*Math.sin(a))**2+(v+.18*Math.cos(a))**2)*6),b=Math.exp(-((u+.32)**2+(v-.15)**2)*3),z=noise[y*w+x]*85*.6,k=(y*w+x)*4;d[k]=110+145*g-60*b+z;d[k+1]=8+180*g+30*b+z;d[k+2]=240-155*g+z;d[k+3]=255*m}ctx.putImageData(im,0,0)}
-function detailPalette(el){let a=rgb(el,'--left1',[48,48,59]),b=rgb(el,'--left2',[83,83,98]);palettes[0]=[a,b,b.map(v=>Math.round(v*.65+85))]}
-function loop(now){requestAnimationFrame(loop);if(document.hidden||now-last<50)return;last=now;if(!reduced.matches)t+=.023;document.querySelectorAll('.fluid-loader').forEach(c=>loader(c,now));let modal=document.querySelector('dialog[open]'),battle=document.querySelector('.battle'),base=document.querySelector('.light'),target=modal||battle||base;if(!target)return;if(modal?.classList.contains('loading-detail'))return;let kind=modal?.classList.contains('matchinfo')?'detail':modal?.classList.contains('detailpage')?'detail':modal?.classList.contains('matchsetup')||battle?'duel':'home';if(kind==='detail'&&!target.style.getPropertyValue('--left1'))return;let f=field(target,'opticalfield');if(kind==='detail')detailPalette(target);draw(f,kind);let victory=battle?.querySelector('.victory-shield.filling');if(victory&&!modal){detailPalette(victory);draw(field(victory,'opticalfield'),'victory')}let promo=document.querySelector('.matchhero');if(promo&&!modal)draw(field(promo,'opticalfield'),'promo')}
-requestAnimationFrame(loop)})();
+// AFTERIMAGE 0.9.8. Paint each palette once. Motion stays on composited layers.
+(()=>{
+'use strict';
+const cache=new WeakMap(),grain=.60;
+let seed=937;
+function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+const noise=document.createElement('canvas');
+noise.width=noise.height=180;
+const nc=noise.getContext('2d'),im=nc.createImageData(180,180);
+for(let i=0;i<im.data.length;i+=4){
+ const n=random()+random()-1;
+ im.data[i]=im.data[i+1]=im.data[i+2]=n>0?255:0;
+ im.data[i+3]=Math.abs(n)*105*grain;
+}
+nc.putImageData(im,0,0);
+function paint(host,kind){
+ if(!host)return;
+ const color=(key,fallback)=>host.style.getPropertyValue('--'+key).trim()||fallback;
+ const a=color('left1','#ff5736'),b=color('left2','#6352ff'),c=color('right1','#167dff');
+ const key=[kind,a,b,c].join('|'),old=cache.get(host);
+ if(old?.key===key&&old.canvas.parentNode===host)return;
+ const canvas=document.createElement('canvas');
+ canvas.className='opticalfield field-'+kind;
+ canvas.setAttribute('aria-hidden','true');
+ const w=canvas.width=540,h=canvas.height=kind==='promo'?300:780;
+ const ctx=canvas.getContext('2d');
+ if(!ctx)return;
+ ctx.fillStyle='#09090e';ctx.fillRect(0,0,w,h);
+ function glow(x,y,rx,ry,col,alpha,angle=0){
+  ctx.save();ctx.translate(w*x,h*y);ctx.rotate(angle);ctx.scale(w*rx,h*ry);
+  const g=ctx.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,col);g.addColorStop(1,'transparent');
+  ctx.globalAlpha=alpha;ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ }
+ if(kind==='duel'){
+  glow(0,-.1,.78,.42,a,.84);glow(1,-.04,.68,.38,c,.86);
+ }else if(kind==='detail'||kind==='victory'){
+  glow(.48,-.1,.99,.74,a,.96);
+  glow(.82,.09,.63,.24,b,.84,-.56);
+  glow(.25,-.08,.54,.24,b,.94,.33);
+  glow(.43,-.14,.42,.23,'#fff2dc',.58);
+ }else if(kind==='promo'){
+  glow(.86,.43,.69,.97,'#3926da',1);
+  glow(.92,.7,.41,.42,'#00cbff',.92,-.75);
+  glow(.77,.15,.48,.56,'#ff401d',1,.64);
+  glow(.69,.03,.35,.3,'#ffde97',1,.52);
+  for(let i=0;i<44;i++){
+   let x=w*(.62+random()*.42);
+   ctx.beginPath();ctx.moveTo(x-88,-10);ctx.bezierCurveTo(x+90,125,x-110,170,x+100,h+12);
+   ctx.strokeStyle=i%3?'#fff5db35':'#9aecff55';ctx.lineWidth=random()*1.45;ctx.stroke();
+  }
+ }else{
+  glow(.88,.16,.74,.3,'#4735fc',.78,-.63);
+  glow(.04,-.09,.86,.37,'#6168ff',.9,.45);
+  glow(.06,-.12,.52,.33,'#ffd3ec',.84,.32);
+  glow(.76,.19,.56,.11,'#22baff',.46,-.72);
+ }
+ ctx.globalCompositeOperation='overlay';ctx.fillStyle=ctx.createPattern(noise,'repeat');ctx.fillRect(0,0,w,h);
+ if(old?.canvas.parentNode===host)old.canvas.replaceWith(canvas);else host.prepend(canvas);
+ cache.set(host,{key,canvas});
+}
+function sync(){
+ const dialog=document.querySelector('dialog[open]'),arena=document.querySelector('.battle');
+ if(dialog){
+  if(dialog.matches('.matchinfo,.detailpage')&&!dialog.matches('.loading-detail'))paint(dialog,'detail');
+  else if(dialog.matches('.matchsetup'))paint(dialog,'duel');
+  return;
+ }
+ if(arena){
+  const shield=arena.querySelector('.victory-shield');
+  if(shield){if(shield.matches('.filling'))paint(shield,'victory');return}
+  paint(arena,'duel');return;
+ }
+ paint(document.querySelector('.light'),'home');paint(document.querySelector('.matchhero'),'promo');
+}
+new MutationObserver(records=>{
+ if(records.some(r=>r.type==='childList'||r.target.matches('dialog,.battle,.victory-shield')))sync();
+}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','style','open']});
+sync();
+})();
