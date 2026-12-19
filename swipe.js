@@ -1,0 +1,441 @@
+/* AFTERSWIPE — independent, paginated library game. No changes to the saved schema. */
+(()=>{
+'use strict';
+let game=null,root=null,openingScroll=0,serial=0;
+const modalEl=$('#modal'),mot=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
+const seenText=['Смотрел','Смотрел','Прочитано','Пройдено'];
+const skipText=['Не смотрел','Не смотрел','Не читал','Не играл'];
+const icons={
+ left:'<svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M7 12h13"/></svg>',
+ right:'<svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7M17 12H4"/></svg>',
+ check:'<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>',
+ undo:'<svg viewBox="0 0 24 24"><path d="M9 15 4 10l5-5M4 10h10a5 5 0 0 1 0 10h-3"/></svg>',
+ info:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg>',
+ close:'<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>'
+};
+function alive(s){return game===s&&!!root?.isConnected}
+function norm(v){return String(v??'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
+function keys(x){
+ let out=[],id=String(x.ext||'').trim();
+ if(id)out.push(x.k+':ext:'+id);
+ if(x.id)out.push(x.k+':local:'+x.id);
+ let year=String(x.y||'').trim(),names=[x.t,x.originalTitle].map(norm).filter(Boolean);
+ for(const t of new Set(names)){
+  if(year)out.push(x.k+':title:'+t+':'+year);
+  if(x.k===2&&x.author){
+   for(const a of String(x.author).split(',').map(norm).filter(Boolean))out.push('2:author:'+t+':'+a);
+  }
+  if(!id&&!year&&!x.author)out.push(x.k+':title:'+t+':');
+ }
+ return out;
+}
+function equal(a,b){
+ if(a.k!==b.k)return false;
+ return same(a,b)||keys(a).some(k=>keys(b).includes(k));
+}
+function stored(x){return data.find(y=>equal(x,y))}
+function eligible(x){return x?.t&&stored(x)?.s!==2}
+function asCandidate(x){
+ const old=stored(x);
+ // Context from the online catalogue takes priority, but retain an existing custom cover if necessary.
+ return old?{...old,...Object.fromEntries(Object.entries(x).filter(([k,v])=>v!==undefined&&v!==null&&v!=='')),id:old.id}:x;
+}
+function enqueue(s,items){
+ for(let item of items){
+  if(!eligible(item))continue;
+  const x=asCandidate(item),kk=keys(x);
+  if(kk.some(k=>s.known.has(k)))continue;
+  kk.forEach(k=>s.known.add(k));s.queue.push(x);
+ }
+}
+function createSources(k){
+ if(k===0||k===1)return [{name:'TMDB',p:1,done:false,error:false,missing:!settings.tmdb}];
+ if(k===3)return [{name:'RAWG',p:1,done:false,error:false,missing:!settings.rawg}];
+ return [{name:'Open Library',p:1,done:false,error:false},...(settings.googlebooks?[{name:'Google Books',p:1,done:false,error:false}]:[])];
+}
+async function request(s,url){
+ const c=new AbortController(),abort=()=>c.abort();
+ s.controller.signal.addEventListener('abort',abort,{once:true});
+ if(s.controller.signal.aborted)c.abort();
+ let t=setTimeout(abort,8000);
+ try{
+  let res=await fetch(url,{signal:c.signal});if(!res.ok)throw Error('HTTP '+res.status);
+  let body=await res.json();if(body.error)throw Error('Каталог недоступен');return body;
+ }finally{clearTimeout(t);s.controller.signal.removeEventListener('abort',abort)}
+}
+function russianBook(x){
+ const a=mapRemote(2,x),ed=x.editions?.docs?.find(v=>v.language?.includes('rus')&&/[а-яё]/i.test(v.title||''));
+ if(ed){a.t=ed.title;if(ed.key){a.fallbackImg=a.img;a.img='https://covers.openlibrary.org/b/olid/'+ed.key.split('/').pop()+'-M.jpg?default=false'}}
+ a.genre=bookGenres.filter(g=>(x.subject||[]).some(z=>String(z).toLowerCase().includes(g[1]))).slice(0,3).map(g=>g[0]).join(' · ');
+ return a;
+}
+async function getPage(s,src){
+ let p=src.p,k=s.kind,j,items=[],last=false;
+ if(src.name==='TMDB'){
+  const q=new URLSearchParams({api_key:settings.tmdb,language:'ru-RU',sort_by:'popularity.desc',include_adult:'false',page:String(p)});
+  j=await request(s,'https://api.themoviedb.org/3/discover/'+(k===0?'movie':'tv')+'?'+q);
+  if(!Array.isArray(j.results))throw Error('Некорректный ответ');
+  items=j.results.filter(v=>!v.adult).map(v=>mapRemote(k,v));
+  last=!j.results.length||p>=Math.min(500,Number(j.total_pages)||p);
+ }else if(src.name==='RAWG'){
+  const q=new URLSearchParams({key:settings.rawg,page_size:'24',ordering:'-added',page:String(p)});
+  j=await request(s,'https://api.rawg.io/api/games?'+q);
+  if(!Array.isArray(j.results))throw Error('Некорректный ответ');
+  items=j.results.map(v=>mapRemote(3,v));last=!j.results.length||(!j.next&&p*24>=Number(j.count||0));
+ }else if(src.name==='Open Library'){
+  const q=new URLSearchParams({q:'language:rus',lang:'ru',sort:'readinglog',limit:'24',page:String(p),fields:'key,title,author_name,first_publish_year,cover_i,subject,ratings_average,editions,editions.key,editions.title,editions.language'});
+  j=await request(s,'https://openlibrary.org/search.json?'+q);
+  if(!Array.isArray(j.docs))throw Error('Некорректный ответ');
+  items=j.docs.map(russianBook).filter(v=>/[а-яё]/i.test(v.t||''));
+  last=!j.docs.length||p*24>=Number(j.numFound??j.num_found??Infinity);
+ }else{
+  const q=new URLSearchParams({q:'subject:fiction',langRestrict:'ru',printType:'books',maxResults:'24',startIndex:String((p-1)*24),key:settings.googlebooks});
+  j=await request(s,'https://www.googleapis.com/books/v1/volumes?'+q);
+  if(!Array.isArray(j.items)&&j.totalItems>0)throw Error('Некорректный ответ');
+  items=(j.items||[]).map(mapGoogleBook).filter(v=>/[а-яё]/i.test(v.t||''));
+  last=!(j.items||[]).length||p*24>=Number(j.totalItems||0);
+ }
+ src.p++;src.done=last;return items;
+}
+function available(s){return s.sources.filter(v=>!v.done&&!v.error&&!v.missing)}
+function seedLocal(s){
+ if(s.localAdded)return;s.localAdded=true;
+ enqueue(s,data.filter(x=>x.k===s.kind&&x.s!==2).slice().reverse());
+}
+function currentSourceNames(s){return s.sources.filter(v=>!v.missing).map(v=>v.name).join(' · ')}
+async function refill(s){
+ if(!alive(s)||s.fetching||s.paused||s.queue.length>=5)return;
+ let source=available(s);if(!source.length){seedLocal(s);kick(s);return}
+ s.fetching=true;s.fetchError='';let scanned=0;
+ try{
+  // Limited number of pages per fill to protect quota and avoid long duplicate scans.
+  for(let n=0;n<5&&alive(s)&&s.queue.length<5;n++){
+   source=available(s);if(!source.length)break;
+   let src=source[s.sourceCursor++%source.length];scanned++;
+   try{
+    let items=await getPage(s,src);
+    if(!alive(s))return;enqueue(s,items);
+   }catch(e){if(!alive(s))return;src.error=true}
+   seedLocal(s);warm(s);present(s);
+  }
+  if(alive(s)&&s.queue.length===0&&!available(s).length&&s.sources.some(v=>v.error))s.fetchError='Каталоги временно недоступны.';
+  if(alive(s)&&scanned>=5&&s.queue.length<5&&available(s).length)s.paused=true;
+ }finally{
+  s.fetching=false;if(alive(s)){warm(s);kick(s)}
+ }
+}
+function getRows(x,t=x.rate,o=null){
+ if(x.k<2)return ratingSources(t,o).filter(v=>v.n!==null).map(v=>({label:v.badge,n:v.n}));
+ let rows=[],n=numScore(t);
+ if(n!==null)rows.push({label:x.k===3?'RAWG':x.ext?.startsWith('googlebooks:')?'Google Books':'Open Library',n});
+ if(x.k===3&&Number(x.metacritic)>0&&Number(x.metacritic)<=100)rows.push({label:'MC',n:Number(x.metacritic)/10});
+ return rows;
+}
+function prepare(s,x){
+ if(s.ready.has(x))return s.ready.get(x);
+ const record={value:null,promise:null};
+ record.promise=(async()=>{
+  const ratingJob=x.k<2&&settings.omdb?bounded(matchRatings(x),2800,null):Promise.resolve(null);
+  let original=x.img||x.back||'',coverURL=await decodeCover(original);
+  if(coverURL==='placeholder.svg'&&x.fallbackImg)coverURL=await decodeCover(x.fallbackImg);
+  const c=coverURL!=='placeholder.svg'?coverURL:'';
+  let [colors,r]=await Promise.all([
+   c?(paletteCache.has(c)?Promise.resolve(paletteCache.get(c)):bounded(palette(c),2300,['#256da0','#7954b2'])):Promise.resolve(['#256da0','#7954b2']),
+   ratingJob
+  ]);
+  if(c){paletteCache.set(c,colors);if(paletteCache.size>300)paletteCache.delete(paletteCache.keys().next().value)}
+  return {cover:c,colors,rows:getRows(x,r?.t??x.rate,r?.o??null)};
+ })().catch(()=>({cover:'',colors:['#256da0','#7954b2'],rows:getRows(x)})).then(v=>{record.value=v;return v});
+ s.ready.set(x,record);return record;
+}
+function warm(s){
+ if(!alive(s))return;
+ for(let x of s.queue.slice(0,2))prepare(s,x);
+ let back=root.querySelector('.sw-back');
+ if(back&&s.current){
+  let x=s.queue[0],entry=x&&s.ready.get(x);
+  if(entry)entry.promise.then(v=>{
+   if(!alive(s)||!back.isConnected||s.queue[0]!==x||s.busy||s.drag)return;
+   setBack(back,v);
+  });
+ }
+}
+function setBack(back,p){
+ const img=back.querySelector('img');
+ if(p?.cover){if(img.getAttribute('src')!==p.cover)img.src=p.cover;img.hidden=false}
+ else {img.hidden=true;img.removeAttribute('src')}
+}
+function scoreHTML(p){
+ if(!p.rows.length)return '<span class="sw-no-score">Нет оценок</span>';
+ let avg=p.rows.reduce((a,b)=>a+b.n,0)/p.rows.length;
+ return '<div class="sw-rating"><span class="sw-score">✦ '+avg.toLocaleString('ru-RU',{maximumFractionDigits:1})+'<small>/10</small></span><span class="sw-sources">'+p.rows.map(v=>'<span>'+esc(v.label)+'</span>').join('')+'</span></div>';
+}
+function setText(s,text){if(alive(s))root.querySelector('.sw-feedback').textContent=text||''}
+function statusText(x){let old=stored(x);return old?.s===0?'В желаемом':old&&old.s!==2?status(old):''}
+function chooseCategory(){
+ root.innerHTML='<div class="sw-shell sw-setup"><div class="sw-head"><strong>AFTERSWIPE.</strong><button class="sw-close" data-sw="exit" aria-label="Закрыть">'+icons.close+'</button></div><div class="sw-intro"><h1>Вспомни<br>любимые истории.</h1><p>Выбери категорию — и пополняй библиотеку.</p></div><div class="sw-types">'+types.map((t,i)=>'<button data-sw="kind:'+i+'" style="--sw-color:'+ink[i]+'">'+glyph(i)+'<strong>'+esc(t)+'</strong></button>').join('')+'</div><div class="sw-explain"><span>'+icons.left+'<span>Пропустить</span></span><span>'+icons.right+'<span>Завершено</span></span></div></div>';
+ paintField(root,null,false);
+}
+function open(){
+ if(root)return;
+ openingScroll=window.scrollY;document.activeElement?.blur();globalController?.abort();clearTimeout(globalTimer);
+ root=document.createElement('section');root.className='sw-overlay';
+ root.setAttribute('role','region');root.setAttribute('aria-label','AFTERSWIPE');
+ document.body.append(root);document.body.classList.add('swipemode');
+ chooseCategory();
+}
+function stop(){
+ if(game){game.controller.abort();game=null}
+ if(root){root.remove();root=null}
+ document.body.classList.remove('swipemode');page=0;render();
+ window.scrollTo(0,openingScroll);
+}
+function begin(k){
+ if(!root||!Number.isInteger(k)||k<0||k>3)return;
+ if(game)game.controller.abort();
+ game={id:++serial,kind:k,controller:new AbortController(),sources:createSources(k),queue:[],known:new Set(),ready:new Map(),sourceCursor:0,current:null,preparing:false,fetching:false,localAdded:false,paused:false,busy:false,drag:null,last:null,added:0,total:0,fetchError:''};
+ let s=game;
+ root.innerHTML='<div class="sw-shell"><div class="sw-head"><div class="sw-head-label"><strong>AFTERSWIPE.</strong><small>'+esc(types[k])+'</small></div><button class="sw-close" data-sw="exit" aria-label="Закрыть">'+icons.close+'</button></div><div class="sw-session"><span id="swCount">Отмечено 0</span><button data-sw="categories">Категория ⌄</button></div><div class="sw-deck" aria-live="polite"></div><div class="sw-controls"><button data-sw="skip" class="sw-no">'+icons.left+'<span>'+skipText[k]+'</span></button><button data-sw="wish" class="sw-wish">'+eye+'<span>В желаемое</span></button><button data-sw="seen" class="sw-yes">'+icons.right+'<span>'+seenText[k]+'</span></button></div><div class="sw-extras"><button data-sw="undo" aria-label="Отменить последнее действие">'+icons.undo+'Отменить</button><button data-sw="info">'+icons.info+'Информация</button></div><div class="sw-feedback" role="status" aria-live="polite"></div></div>';
+ paintField(root,null,false);refreshControls(s);
+ if(!available(s).length){seedLocal(s);kick(s)}else{showState(s,'loading');refill(s)}
+}
+function refreshControls(s){
+ if(!alive(s))return;
+ let card=!!s.current&&!!s.prepared&&!s.preparing&&!s.busy,old=s.current&&stored(s.current);
+ for(let a of ['skip','seen','wish','info','undo']){
+  const b=root.querySelector('[data-sw="'+a+'"]');if(!b)continue;
+  b.disabled=a==='undo'?!s.last||s.busy:!card;
+  if(a==='wish'&&card){
+   b.querySelector('span').textContent=old?.s===0?'В желаемом':old?'В библиотеке':'В желаемое';
+   if(old&&old.s!==0)b.disabled=true;
+  }
+ }
+ $('#swCount').textContent='Отмечено '+s.added;
+}
+function showState(s,type){
+ if(!alive(s)||s.current&&s.prepared)return;
+ let deck=root.querySelector('.sw-deck');
+ if(type==='loading'){
+  deck.innerHTML='<div class="sw-state"><div class="fluid-loader sw-loader" aria-hidden="true"></div><h2>Подбираем карточки</h2><p>'+esc(currentSourceNames(s)||'Из библиотеки')+'</p></div>';
+ }else{
+  let missing=s.sources.every(v=>v.missing),retry=s.sources.some(v=>v.error),more=!!available(s).length;
+  deck.innerHTML='<div class="sw-state"><h2>'+(missing?'Нужен ключ каталога':retry?'Поиск приостановлен':more?'Продолжим поиск?':'Карточки закончились')+'</h2><p>'+esc(missing?'Подключи '+s.sources.map(v=>v.name).join(', ')+' в настройках.':retry?'Не удалось получить следующую подборку. Твои отметки уже сохранены.':more?'В последних подборках не было новых произведений.': 'Ты просмотрел все доступные карточки в этой ленте.')+'</p>'+
+   (missing?'<button data-sw="exit">На главную</button>':retry||more?'<button class="sw-solid" data-sw="retry">Продолжить поиск</button>':'<button class="sw-solid" data-sw="restart">Начать снова</button>')+
+   '<button data-sw="categories">Другая категория</button></div>';
+ }
+ refreshControls(s);
+}
+function kick(s){
+ if(!alive(s))return;
+ present(s);
+ if(s.current||s.preparing||s.busy){if(!s.fetching&&!s.paused&&s.queue.length<3&&available(s).length)refill(s);return}
+ if(s.fetching){showState(s,'loading');return}
+ if(!s.paused&&available(s).length){showState(s,'loading');refill(s);return}
+ showState(s,'end');
+}
+async function present(s){
+ if(!alive(s)||s.current||s.preparing||s.busy)return;
+ let x;
+ while(s.queue.length){let item=s.queue.shift();if(eligible(item)){x=item;break}s.ready.delete(item)}
+ if(!x)return;
+ s.current=x;s.preparing=true;s.prepared=null;
+ if(!s.ready.get(x)?.value)showState(s,'loading');refreshControls(s);
+ let p=await prepare(s,x).promise;
+ if(!alive(s)||s.current!==x)return;
+ s.prepared=p;s.preparing=false;drawCard(s);
+ warm(s);
+ if(s.queue.length<3&&!s.fetching&&!s.paused&&available(s).length)refill(s);
+}
+function drawCard(s){
+ if(!alive(s)||!s.current||!s.prepared)return;
+ let x=s.current,p=s.prepared,deck=root.querySelector('.sw-deck');
+ let year=x.y|| (x.editionYear?'Изд. '+x.editionYear:'');
+ let genres=libraryGenres(x).slice(0,3).join(' · ')||x.genre||x.author||'';
+ let meta=[year,genres].filter(Boolean).join(' · ');
+ deck.innerHTML='<div class="sw-back" aria-hidden="true"><img alt="" hidden></div><article class="sw-card '+(x.k===3?'landscape':'')+'" aria-label="'+esc(x.t)+'" tabindex="0"><div class="sw-poster">'+(p.cover?'<img draggable="false" alt="" src="'+esc(p.cover)+'">':'<div class="sw-no-cover">'+glyph(x.k)+'<small>Нет обложки</small></div>')+'</div><div class="sw-shade"></div><div class="sw-copy">'+(statusText(x)?'<div class="sw-entry-status">'+esc(statusText(x))+'</div>':'')+'<h2>'+esc(x.t)+'</h2><p>'+esc(meta||formatNames[x.k])+'</p>'+scoreHTML(p)+'</div><div class="sw-choice" aria-hidden="true"></div></article>';
+ let card=deck.querySelector('.sw-card'),img=card.querySelector('.sw-poster img');
+ if(img)img.onerror=()=>{img.parentElement.innerHTML='<div class="sw-no-cover">'+glyph(x.k)+'<small>Нет обложки</small></div>'};
+ card.style.setProperty('--sw-card-color',p.colors[0]);card.style.setProperty('--sw-card-color2',p.colors[1]);
+ if(mot())card.classList.add('sw-enter');
+ bindDrag(s,card);paintField(root,p.colors,false);refreshControls(s);
+}
+function updateLibrary(next){
+ const prev=data;data=next;
+ try{save();return true}catch{data=prev;return false}
+}
+function transact(s,action){
+ const x=s.current,p=s.prepared,old=stored(x),index=old?data.indexOf(old):-1;
+ let before=old?{...old}:null,after=null,next=data,changed=false;
+ if(action!=='skip'&&(action==='seen'||!old)){
+  const remote={...x};for(let k of ['id','r','s','p','n','f','finishedAt'])delete remote[k];
+  if(p.cover)remote.img=p.cover;
+  if(p.rows.length)remote.platformRating={value:p.rows.reduce((n,r)=>n+r.n,0)/p.rows.length,sources:p.rows.length,at:Date.now()};
+  if(old){
+   after={...old};
+   for(let [k,v] of Object.entries(remote))if((after[k]==null||after[k]==='')&&v!=null&&v!=='')after[k]=v;
+   if(remote.platformRating&&(!after.platformRating||remote.platformRating.sources>=after.platformRating.sources))after.platformRating=remote.platformRating;
+   after.s=2;after.p=100;if(old.s!==2)after.finishedAt=Date.now();
+   next=data.map((v,i)=>i===index?after:v);changed=old.s!==2;
+  }else{
+   after={...remote,id:window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),s:action==='seen'?2:0,r:0,p:action==='seen'?100:0,n:'',f:false,finishedAt:action==='seen'?Date.now():null};
+   next=[...data,after];changed=true;
+  }
+  if(!updateLibrary(next))throw Error('Не удалось сохранить. Освободи место в браузере.');
+ }
+ return {item:x,prepared:p,before,after,changed,action};
+}
+function transition(card,x,y,angle,opacity){
+ if(!card)return Promise.resolve();
+ card.classList.remove('sw-enter');card.style.transition=mot()?'transform .24s cubic-bezier(.25,.7,.25,1), opacity .24s ease':'none';
+ card.style.transform='translate3d('+x+'px,'+y+'px,0) rotate('+angle+'deg)';card.style.opacity=opacity;
+ return new Promise(r=>setTimeout(r,mot()?245:0))
+}
+async function decide(s,action,dx=0){
+ if(!alive(s)||s.busy||s.preparing||!s.current||!s.prepared||modalEl.open)return;
+ if(action==='wish'&&stored(s.current)&&stored(s.current).s!==0)return;
+ s.busy=true;refreshControls(s);
+ let oldLast=s.last,tx;
+ try{tx=transact(s,action)}
+ catch(e){setText(s,e.message);s.busy=false;resetDrag(s,root.querySelector('.sw-card'));refreshControls(s);return}
+ s.last=tx;s.total++;if(tx.changed)s.added++;
+ if(oldLast&&oldLast.item!==s.current)s.ready.delete(oldLast.item);
+ setText(s,action==='seen'?'Добавлено в завершённое':action==='wish'?(tx.changed?'Добавлено в желаемое':'Уже в желаемом'):'Пропущено');
+ refreshControls(s);
+ let card=root.querySelector('.sw-card'),direction=action==='skip'?-1:1;
+ if(card){
+  showChoice(card,action,1);
+  if(action==='wish')await transition(card,0,-Math.max(root.clientHeight,480),-4,0);
+  else await transition(card,direction*Math.max(window.innerWidth*1.35,Math.abs(dx)+160),direction*45,direction*22,0);
+ }
+ if(!alive(s))return;
+ s.current=null;s.prepared=null;s.busy=false;s.drag=null;
+ // Between cards only a ready card or the loading state is visible.
+ root.querySelector('.sw-deck').textContent='';kick(s);refreshControls(s);
+}
+function undo(s){
+ if(!alive(s)||s.busy||!s.last)return;
+ let tx=s.last;
+ if(tx.after){
+  const n=data.findIndex(x=>x.id===tx.after.id),next=[...data];
+  if(n<0){setText(s,'Запись изменилась, отмена недоступна');s.last=null;refreshControls(s);return}
+  if(tx.before)next[n]=tx.before;else next.splice(n,1);
+  if(!updateLibrary(next)){setText(s,'Не удалось отменить изменение');return}
+ }
+ if(s.current)s.queue.unshift(s.current);
+ s.last=null;s.total=Math.max(0,s.total-1);if(tx.changed)s.added=Math.max(0,s.added-1);
+ s.current=tx.item;s.prepared=tx.prepared;s.drag=null;s.preparing=false;setText(s,'Последнее действие отменено');drawCard(s);warm(s);
+}
+function showChoice(card,action,strength){
+ card.style.setProperty('--sw-strength',String(Math.max(0,Math.min(1,strength))));
+ if(card.dataset.choice!==(action||'')){card.dataset.choice=action||'';card.querySelector('.sw-choice').textContent=action==='skip'?'Пропустить':action==='seen'?'Завершено':action==='wish'?'В желаемое':''}
+}
+function resetDrag(s,card){
+ s.drag=null;if(!card)return;card.classList.remove('sw-dragging','sw-enter');
+ card.style.transition=mot()?'transform .28s cubic-bezier(.2,.8,.2,1)':'none';card.style.transform='';card.style.opacity='';
+ showChoice(card,'',0);
+}
+function bindDrag(s,card){
+ card.addEventListener('pointerdown',e=>{
+  if(!alive(s)||s.busy||s.preparing||s.drag||modalEl.open||e.button!==0)return;
+  card.classList.remove('sw-enter');card.style.transition='none';card.classList.add('sw-dragging');
+  s.drag={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),width:card.offsetWidth,dx:0,dy:0};
+  try{card.setPointerCapture(e.pointerId)}catch{}
+ });
+ card.addEventListener('pointermove',e=>{
+  const d=s.drag;if(!d||d.id!==e.pointerId||s.busy)return;
+  d.dx=e.clientX-d.x;d.dy=e.clientY-d.y;
+  let a=Math.max(-17,Math.min(17,d.dx/18)),strength=Math.abs(d.dx)/Math.max(70,d.width*.32);
+  card.style.transform='translate3d('+d.dx+'px,'+d.dy*.22+'px,0) rotate('+a+'deg)';
+  showChoice(card,Math.abs(d.dx)>12?(d.dx>0?'seen':'skip'):'',strength);
+ });
+ card.addEventListener('pointerup',e=>{
+  let d=s.drag;if(!d||d.id!==e.pointerId)return;
+  d.dx=e.clientX-d.x;d.dy=e.clientY-d.y;
+  s.drag=null;card.classList.remove('sw-dragging');
+  let far=Math.abs(d.dx)>=Math.max(66,d.width*.26),
+      fast=Math.abs(d.dx)>40&&Math.abs(d.dx)/Math.max(1,performance.now()-d.t)>.65,
+      horizontal=Math.abs(d.dx)>Math.abs(d.dy)*1.25;
+  if(horizontal&&(far||fast))decide(s,d.dx>0?'seen':'skip',d.dx);else resetDrag(s,card);
+ });
+ for(let event of ['pointercancel','lostpointercapture'])card.addEventListener(event,e=>{if(s.drag?.id===e.pointerId)resetDrag(s,card)});
+ card.addEventListener('dragstart',e=>e.preventDefault());
+}
+function backToCategories(){if(game)game.controller.abort();game=null;chooseCategory()}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-sw]');if(!b||b.disabled)return;
+ let [a,v]=b.dataset.sw.split(':'),s=game;
+ if(a==='open')open();
+ else if(a==='exit')stop();
+ else if(a==='kind')begin(+v);
+ else if(a==='categories')backToCategories();
+ else if(a==='restart'&&s)begin(s.kind);
+ else if(a==='retry'&&s){s.paused=false;s.sources.forEach(v=>v.error=false);kick(s)}
+ else if(s&&['skip','wish','seen'].includes(a))decide(s,a);
+ else if(a==='undo'&&s)undo(s);
+ else if(a==='info'&&s?.current&&!s.busy&&!s.preparing&&!modalEl.open){
+  resetDrag(s,root.querySelector('.sw-card'));
+  openPrepared(s.current,false,null,false,'swipe');
+ }
+});
+document.addEventListener('keydown',e=>{
+ if(!root||modalEl.open)return;
+ if(e.key==='Escape'){e.preventDefault();stop()}
+ if(game?.current&&!e.repeat&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();decide(game,e.key==='ArrowRight'?'seen':'skip')}
+});
+/* Paint organic cold-light ribbons once per palette, then move the cached texture. */
+const canvases=new WeakMap();
+function paintField(host,colors,promo){
+ if(!host)return;
+ const key=(colors||['#31bfd1','#6958c9']).join('|'),old=canvases.get(host);
+ if(old?.key===key&&old.canvas.isConnected)return;
+ const w=540,h=promo?300:760,c=document.createElement('canvas');
+ c.width=w;c.height=h;c.className='sw-light'+(promo?' sw-promo-light':'');c.setAttribute('aria-hidden','true');
+ let ctx=c.getContext('2d');if(!ctx)return;
+ let seed=3187;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ ctx.fillStyle='#080a11';ctx.fillRect(0,0,w,h);
+ function glow(x,y,rx,ry,col,op){
+  ctx.save();ctx.translate(x*w,y*h);ctx.scale(rx*w,ry*h);
+  let g=ctx.createRadialGradient(0,0,0,0,0,1);g.addColorStop(0,col);g.addColorStop(1,'transparent');
+  ctx.globalAlpha=op;ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore();
+ }
+ let [a,b]=colors||['#35d9ce','#8a59ed'];
+ glow(promo?.9:.83,.16,.72,.72,a,promo?.88:.7);
+ glow(promo?.68:.16,.78,.62,.65,b,.48);
+ glow(.98,.73,.45,.58,'#36e8dd',promo?.86:.22);
+ ctx.globalCompositeOperation='screen';
+ // Broad curved light bands give the cold field a soft optical core, rather than a flat gradient.
+ const band=promo?122:0;
+ for(let j=0;j<3;j++){
+  const o=band+j*35;
+  ctx.beginPath();ctx.moveTo(w*.02+o,-h*.19);
+  ctx.bezierCurveTo(w*.95+o,h*.04,w*.10+o,h*.40,w*.42+o,h*.59);
+  ctx.bezierCurveTo(w*.72+o,h*.79,w*.27+o,h*.94,w*.63+o,h*1.12);
+  let g=ctx.createLinearGradient(w*.15,0,w,h);
+  g.addColorStop(0,'#5062dd');g.addColorStop(.28,'#38d3df');g.addColorStop(.46,'#bbfff1');g.addColorStop(.69,'#9979eb');g.addColorStop(1,'#4265bc');
+  ctx.strokeStyle=g;ctx.lineCap='round';
+  for(let [width,alpha] of [[92,.065],[58,.095],[30,.13],[13,.20],[4,.34]]){
+   ctx.lineWidth=width;ctx.globalAlpha=alpha*(promo?1:.62);ctx.stroke()
+  }
+ }
+ ctx.globalAlpha=1;
+ const offset=promo?118:0;
+ for(let i=0;i<78;i++){
+  const t=i/77,spread=(t-.5)*155,dx=offset+spread;
+  ctx.beginPath();ctx.moveTo(w*.12+dx,-h*.23);
+  ctx.bezierCurveTo(w*.92+dx,h*.17,w*.10+dx,h*.35,w*.52+dx,h*.58);
+  ctx.bezierCurveTo(w*.85+dx,h*.8,w*.64+dx,h*.96,w*.89+dx,h*1.18);
+  let g=ctx.createLinearGradient(0,0,w,h);g.addColorStop(0,'#1c9da866');g.addColorStop(.28,'#a4fff3b0');g.addColorStop(.57,'#8471de88');g.addColorStop(1,'#48b8ef55');
+  ctx.strokeStyle=g;ctx.globalAlpha=(.16+.24*Math.sin(t*Math.PI))*(promo?1:.55);ctx.lineWidth=1+rnd()*2.2;ctx.stroke();
+  if(i%8===0){ctx.lineWidth=32;ctx.globalAlpha=promo?.055:.035;ctx.stroke()}
+ }
+ ctx.globalCompositeOperation='overlay';ctx.globalAlpha=1;
+ let tile=document.createElement('canvas');tile.width=tile.height=160;let tc=tile.getContext('2d'),im=tc.createImageData(160,160);
+ for(let i=0;i<im.data.length;i+=4){let n=rnd()+rnd()-1;im.data[i]=im.data[i+1]=im.data[i+2]=n>0?255:0;im.data[i+3]=Math.abs(n)*105*.60}
+ tc.putImageData(im,0,0);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,w,h);
+ host.prepend(c);canvases.set(host,{key,canvas:c});
+ if(old?.canvas.isConnected){old.canvas.classList.add('sw-light-out');setTimeout(()=>old.canvas.remove(),mot()?550:0)}
+}
+function paintPromo(){let hero=document.querySelector('.swipehero');if(hero)paintField(hero,null,true)}
+new MutationObserver(paintPromo).observe($('#view'),{childList:true});
+paintPromo();
+})();

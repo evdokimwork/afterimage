@@ -1,6 +1,6 @@
-const VERSION='10.0';
+const VERSION='10.1';
 const CACHE='afterimage-v'+VERSION;
-const FILES=['./','index.html','style.css','app.js','placeholder.svg','icon.svg','manifest.json','grain.svg','effects.js','effects.js?v='+VERSION,'style.css?v='+VERSION,'app.js?v='+VERSION];
+const FILES=['./','index.html','style.css','app.js','placeholder.svg','icon.svg','manifest.json','grain.svg','effects.js','swipe.js','swipe.js?v='+VERSION,'effects.js?v='+VERSION,'style.css?v='+VERSION,'app.js?v='+VERSION];
 const scope=new URL(self.registration.scope);
 const absolute=path=>new URL(path,scope).href;
 
