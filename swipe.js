@@ -14,36 +14,42 @@ const icons={
  close:'<svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>'
 };
 function alive(s){return game===s&&!!root?.isConnected}
-function norm(v){return String(v??'').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
+function norm(v){return String(v??'').normalize('NFKC').toLocaleLowerCase('ru').replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
+function names(x){return [...new Set([x.t,x.originalTitle].map(norm).filter(Boolean))]}
+function yearOf(x){let y=String(x.y||'').trim();return /^\d{4}$/.test(y)&&Number(y)>0?y:''}
 function keys(x){
  let out=[],id=String(x.ext||'').trim();
  if(id)out.push(x.k+':ext:'+id);
  if(x.id)out.push(x.k+':local:'+x.id);
- let year=String(x.y||'').trim(),names=[x.t,x.originalTitle].map(norm).filter(Boolean);
- for(const t of new Set(names)){
+ // Older records may have a catalogue ID only in remote (without ext).
+ let provider=x.k<2?'tmdb':x.k===3?'rawg':null,remote=String(x.remote??'').trim();
+ if(provider&&/^\d+$/.test(remote))out.push(x.k+':ext:'+provider+':'+remote);
+ let imdb=String(x.imdbId||x.imdb||'').trim();
+ if(x.k<2&&/^tt\d+$/.test(imdb))out.push(x.k+':imdb:'+imdb);
+ let year=yearOf(x);
+ for(const t of names(x)){
   if(year)out.push(x.k+':title:'+t+':'+year);
   if(x.k===2&&x.author){
    for(const a of String(x.author).split(',').map(norm).filter(Boolean))out.push('2:author:'+t+':'+a);
   }
   if(!id&&!year&&!x.author)out.push(x.k+':title:'+t+':');
  }
- return out;
+ return [...new Set(out)];
 }
 function equal(a,b){
  if(a.k!==b.k)return false;
- return same(a,b)||keys(a).some(k=>keys(b).includes(k));
+ const ak=keys(a),bk=new Set(keys(b));
+ if(ak.some(k=>bk.has(k)))return true;
+ const overlap=names(a).some(t=>names(b).includes(t)),ay=yearOf(a),by=yearOf(b);
+ // Match manual/older records with incomplete metadata; keep different-year remakes apart.
+ return overlap&&(!ay||!by||ay===by);
 }
 function stored(x){return data.find(y=>equal(x,y))}
-function eligible(x){return x?.t&&stored(x)?.s!==2}
-function asCandidate(x){
- const old=stored(x);
- // Context from the online catalogue takes priority, but retain an existing custom cover if necessary.
- return old?{...old,...Object.fromEntries(Object.entries(x).filter(([k,v])=>v!==undefined&&v!==null&&v!=='')),id:old.id}:x;
-}
+function eligible(x){return typeof x?.t==='string'&&!!x.t.trim()&&!stored(x)}
 function enqueue(s,items){
- for(let item of items){
-  if(!eligible(item))continue;
-  const x=asCandidate(item),kk=keys(x);
+ for(let x of items){
+  if(!eligible(x))continue;
+  const kk=keys(x);
   if(kk.some(k=>s.known.has(k)))continue;
   kk.forEach(k=>s.known.add(k));s.queue.push(x);
  }
@@ -98,14 +104,10 @@ async function getPage(s,src){
  src.p++;src.done=last;return items;
 }
 function available(s){return s.sources.filter(v=>!v.done&&!v.error&&!v.missing)}
-function seedLocal(s){
- if(s.localAdded)return;s.localAdded=true;
- enqueue(s,data.filter(x=>x.k===s.kind&&x.s!==2).slice().reverse());
-}
 function currentSourceNames(s){return s.sources.filter(v=>!v.missing).map(v=>v.name).join(' · ')}
 async function refill(s){
  if(!alive(s)||s.fetching||s.paused||s.queue.length>=5)return;
- let source=available(s);if(!source.length){seedLocal(s);kick(s);return}
+ let source=available(s);if(!source.length){kick(s);return}
  s.fetching=true;s.fetchError='';let scanned=0;
  try{
   // Limited number of pages per fill to protect quota and avoid long duplicate scans.
@@ -116,7 +118,7 @@ async function refill(s){
     let items=await getPage(s,src);
     if(!alive(s))return;enqueue(s,items);
    }catch(e){if(!alive(s))return;src.error=true}
-   seedLocal(s);warm(s);present(s);
+   warm(s);present(s);
   }
   if(alive(s)&&s.queue.length===0&&!available(s).length&&s.sources.some(v=>v.error))s.fetchError='Каталоги временно недоступны.';
   if(alive(s)&&scanned>=5&&s.queue.length<5&&available(s).length)s.paused=true;
@@ -150,12 +152,13 @@ function prepare(s,x){
 }
 function warm(s){
  if(!alive(s))return;
+ s.queue=s.queue.filter(x=>{if(eligible(x))return true;s.ready.delete(x);return false});
  for(let x of s.queue.slice(0,2))prepare(s,x);
  let back=root.querySelector('.sw-back');
  if(back&&s.current){
   let x=s.queue[0],entry=x&&s.ready.get(x);
   if(entry)entry.promise.then(v=>{
-   if(!alive(s)||!back.isConnected||s.queue[0]!==x||s.busy||s.drag)return;
+   if(!alive(s)||!back.isConnected||s.queue[0]!==x||!eligible(x)||s.busy||s.drag)return;
    setBack(back,v);
   });
  }
@@ -193,11 +196,11 @@ function stop(){
 function begin(k){
  if(!root||!Number.isInteger(k)||k<0||k>3)return;
  if(game)game.controller.abort();
- game={id:++serial,kind:k,controller:new AbortController(),sources:createSources(k),queue:[],known:new Set(),ready:new Map(),sourceCursor:0,current:null,preparing:false,fetching:false,localAdded:false,paused:false,busy:false,drag:null,last:null,added:0,total:0,fetchError:''};
+ game={id:++serial,kind:k,controller:new AbortController(),sources:createSources(k),queue:[],known:new Set(),ready:new Map(),sourceCursor:0,current:null,preparing:false,fetching:false,paused:false,busy:false,drag:null,last:null,added:0,total:0,fetchError:''};
  let s=game;
  root.innerHTML='<div class="sw-shell"><div class="sw-head"><div class="sw-head-label"><strong>AFTERSWIPE.</strong><small>'+esc(types[k])+'</small></div><button class="sw-close" data-sw="exit" aria-label="Закрыть">'+icons.close+'</button></div><div class="sw-session"><span id="swCount">Отмечено 0</span><button data-sw="categories">Категория ⌄</button></div><div class="sw-deck" aria-live="polite"></div><div class="sw-controls"><button data-sw="skip" class="sw-no">'+icons.left+'<span>'+skipText[k]+'</span></button><button data-sw="wish" class="sw-wish">'+eye+'<span>В желаемое</span></button><button data-sw="seen" class="sw-yes">'+icons.right+'<span>'+seenText[k]+'</span></button></div><div class="sw-extras"><button data-sw="undo" aria-label="Отменить последнее действие">'+icons.undo+'Отменить</button><button data-sw="info">'+icons.info+'Информация</button></div><div class="sw-feedback" role="status" aria-live="polite"></div></div>';
  paintField(root,null,false);refreshControls(s);
- if(!available(s).length){seedLocal(s);kick(s)}else{showState(s,'loading');refill(s)}
+ if(!available(s).length){kick(s)}else{showState(s,'loading');refill(s)}
 }
 function refreshControls(s){
  if(!alive(s))return;
@@ -216,7 +219,7 @@ function showState(s,type){
  if(!alive(s)||s.current&&s.prepared)return;
  let deck=root.querySelector('.sw-deck');
  if(type==='loading'){
-  deck.innerHTML='<div class="sw-state"><div class="fluid-loader sw-loader" aria-hidden="true"></div><h2>Подбираем карточки</h2><p>'+esc(currentSourceNames(s)||'Из библиотеки')+'</p></div>';
+  deck.innerHTML='<div class="sw-state">'+loadingDots()+'<h2>Подбираем карточки</h2><p>'+esc(currentSourceNames(s)||'Каталоги')+'</p></div>';
  }else{
   let missing=s.sources.every(v=>v.missing),retry=s.sources.some(v=>v.error),more=!!available(s).length;
   deck.innerHTML='<div class="sw-state"><h2>'+(missing?'Нужен ключ каталога':retry?'Поиск приостановлен':more?'Продолжим поиск?':'Карточки закончились')+'</h2><p>'+esc(missing?'Подключи '+s.sources.map(v=>v.name).join(', ')+' в настройках.':retry?'Не удалось получить следующую подборку. Твои отметки уже сохранены.':more?'В последних подборках не было новых произведений.': 'Ты просмотрел все доступные карточки в этой ленте.')+'</p>'+
@@ -242,6 +245,7 @@ async function present(s){
  if(!s.ready.get(x)?.value)showState(s,'loading');refreshControls(s);
  let p=await prepare(s,x).promise;
  if(!alive(s)||s.current!==x)return;
+ if(!eligible(x)){s.ready.delete(x);s.current=null;s.preparing=false;s.prepared=null;kick(s);return}
  s.prepared=p;s.preparing=false;drawCard(s);
  warm(s);
  if(s.queue.length<3&&!s.fetching&&!s.paused&&available(s).length)refill(s);
@@ -264,25 +268,17 @@ function updateLibrary(next){
  try{save();return true}catch{data=prev;return false}
 }
 function transact(s,action){
- const x=s.current,p=s.prepared,old=stored(x),index=old?data.indexOf(old):-1;
- let before=old?{...old}:null,after=null,next=data,changed=false;
- if(action!=='skip'&&(action==='seen'||!old)){
+ const x=s.current,p=s.prepared;
+ if(stored(x))throw Error('Это произведение уже есть в библиотеке.');
+ let after=null;
+ if(action!=='skip'){
   const remote={...x};for(let k of ['id','r','s','p','n','f','finishedAt'])delete remote[k];
   if(p.cover)remote.img=p.cover;
   if(p.rows.length)remote.platformRating={value:p.rows.reduce((n,r)=>n+r.n,0)/p.rows.length,sources:p.rows.length,at:Date.now()};
-  if(old){
-   after={...old};
-   for(let [k,v] of Object.entries(remote))if((after[k]==null||after[k]==='')&&v!=null&&v!=='')after[k]=v;
-   if(remote.platformRating&&(!after.platformRating||remote.platformRating.sources>=after.platformRating.sources))after.platformRating=remote.platformRating;
-   after.s=2;after.p=100;if(old.s!==2)after.finishedAt=Date.now();
-   next=data.map((v,i)=>i===index?after:v);changed=old.s!==2;
-  }else{
-   after={...remote,id:window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),s:action==='seen'?2:0,r:0,p:action==='seen'?100:0,n:'',f:false,finishedAt:action==='seen'?Date.now():null};
-   next=[...data,after];changed=true;
-  }
-  if(!updateLibrary(next))throw Error('Не удалось сохранить. Освободи место в браузере.');
+  after={...remote,id:window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),s:action==='seen'?2:0,r:0,p:action==='seen'?100:0,n:'',f:false,finishedAt:action==='seen'?Date.now():null};
+  if(!updateLibrary([...data,after]))throw Error('Не удалось сохранить. Освободи место в браузере.');
  }
- return {item:x,prepared:p,before,after,changed,action};
+ return {item:x,prepared:p,before:null,after,changed:!!after,action};
 }
 function transition(card,x,y,angle,opacity){
  if(!card)return Promise.resolve();
@@ -292,7 +288,7 @@ function transition(card,x,y,angle,opacity){
 }
 async function decide(s,action,dx=0){
  if(!alive(s)||s.busy||s.preparing||!s.current||!s.prepared||modalEl.open)return;
- if(action==='wish'&&stored(s.current)&&stored(s.current).s!==0)return;
+ if(!eligible(s.current)){s.ready.delete(s.current);s.current=null;s.prepared=null;s.drag=null;root.querySelector('.sw-deck').textContent='';kick(s);return}
  s.busy=true;refreshControls(s);
  let oldLast=s.last,tx;
  try{tx=transact(s,action)}
@@ -323,7 +319,7 @@ function undo(s){
  }
  if(s.current)s.queue.unshift(s.current);
  s.last=null;s.total=Math.max(0,s.total-1);if(tx.changed)s.added=Math.max(0,s.added-1);
- s.current=tx.item;s.prepared=tx.prepared;s.drag=null;s.preparing=false;setText(s,'Последнее действие отменено');drawCard(s);warm(s);
+ s.current=tx.item;s.prepared=tx.prepared;s.drag=null;s.preparing=false;setText(s,'Последнее действие отменено');if(!eligible(tx.item)){s.current=null;s.prepared=null;root.querySelector('.sw-deck').textContent='';kick(s)}else{drawCard(s);warm(s)}
 }
 function showChoice(card,action,strength){
  card.style.setProperty('--sw-strength',String(Math.max(0,Math.min(1,strength))));
