@@ -110,19 +110,45 @@ function enqueue(s,items){
  }
 }
 function createSources(k){
- if(k===0||k===1)return [{name:'TMDB',p:1,done:false,error:false,missing:!settings.tmdb}];
- if(k===3)return [{name:'RAWG',p:1,done:false,error:false,missing:!settings.rawg}];
- return [{name:'Open Library',p:1,done:false,error:false},...(settings.googlebooks?[{name:'Google Books',p:1,done:false,error:false}]:[])];
+ const source=(name,missing=false)=>({name,p:1,done:false,error:false,missing,retryAt:0,failures:0,lastStatus:0,window:null,windows:[]});
+ if(k===0||k===1)return [source('TMDB',!settings.tmdb)];
+ if(k===3)return [source('RAWG',!settings.rawg)];
+ return [source('Open Library'),...(settings.googlebooks?[source('Google Books')]:[])];
 }
 async function request(s,url){
  const c=new AbortController(),abort=()=>c.abort();
  s.controller.signal.addEventListener('abort',abort,{once:true});
  if(s.controller.signal.aborted)c.abort();
- let t=setTimeout(abort,8000);
+ let t=setTimeout(abort,15000);
  try{
-  let res=await fetch(url,{signal:c.signal});if(!res.ok)throw Error('HTTP '+res.status);
-  let body=await res.json();if(body.error)throw Error('Каталог недоступен');return body;
+  let res=await fetch(url,{signal:c.signal});
+  if(!res.ok){
+   let err=Error('HTTP '+res.status);err.status=res.status;
+   const val=res.headers?.get?.('Retry-After');
+   if(val){const sec=Number(val);err.retryAfter=Number.isFinite(sec)?Math.max(0,sec*1000):Math.max(0,Date.parse(val)-Date.now())}
+   throw err;
+  }
+  let body=await res.json();if(body.error||body.success===false)throw Error('Каталог недоступен');return body;
  }finally{clearTimeout(t);s.controller.signal.removeEventListener('abort',abort)}
+}
+function tmdbWindows(){
+ const now=new Date().getFullYear(),windows=[];
+ // The unrestricted popularity list is depth-limited. Explore narrower release windows next.
+ windows.push({lo:(now+1)+'-01-01',hi:'2100-12-31',year:null});
+ for(let y=now;y>=1870;y--)windows.push({lo:y+'-01-01',hi:y+'-12-31',year:y});
+ return windows;
+}
+function advanceTmdb(src,capped){
+ if(!src.window&&capped)src.windows=tmdbWindows();
+ else if(src.window?.year&&capped){
+  const y=src.window.year,months=Array.from({length:12},(_,i)=>{
+   const m=String(i+1).padStart(2,'0'),end=new Date(y,i+1,0).getDate();
+   return {lo:y+'-'+m+'-01',hi:y+'-'+m+'-'+end,year:null};
+  });
+  src.windows.unshift(...months);
+ }
+ if(src.windows.length){src.window=src.windows.shift();src.p=1;src.done=false}
+ else src.done=true;
 }
 function russianBook(x){
  const a=mapRemote(2,x),ed=x.editions?.docs?.find(v=>v.language?.includes('rus')&&/[а-яё]/i.test(v.title||''));
@@ -134,10 +160,13 @@ async function getPage(s,src){
  let p=src.p,k=s.kind,j,items=[],last=false;
  if(src.name==='TMDB'){
   const q=new URLSearchParams({api_key:settings.tmdb,language:'ru-RU',sort_by:'popularity.desc',include_adult:'false',page:String(p)});
+  if(src.window){const date=k===0?'primary_release_date':'first_air_date';q.set(date+'.gte',src.window.lo);q.set(date+'.lte',src.window.hi)}
   j=await request(s,'https://api.themoviedb.org/3/discover/'+(k===0?'movie':'tv')+'?'+q);
   if(!Array.isArray(j.results))throw Error('Некорректный ответ');
   items=j.results.filter(v=>!v.adult).map(v=>mapRemote(k,v));
-  last=!j.results.length||p>=Math.min(500,Number(j.total_pages)||p);
+  const pages=Number(j.total_pages),capped=p>=500;
+  last=!j.results.length||capped||(Number.isFinite(pages)?p>=pages:j.results.length<20);
+  if(last){advanceTmdb(src,capped&&j.results.length>0);return items}
  }else if(src.name==='RAWG'){
   const q=new URLSearchParams({key:settings.rawg,page_size:'24',ordering:'-added',page:String(p)});
   j=await request(s,'https://api.rawg.io/api/games?'+q);
@@ -158,25 +187,42 @@ async function getPage(s,src){
  }
  src.p++;src.done=last;return items;
 }
-function available(s){return s.sources.filter(v=>!v.done&&!v.error&&!v.missing)}
+const BUFFER_LOW=6,BUFFER_TARGET=12;
+function pendingSources(s){return s.sources.filter(v=>!v.done&&!v.error&&!v.missing)}
+function available(s){return pendingSources(s).filter(v=>v.retryAt<=Date.now())}
 function currentSourceNames(s){return s.sources.filter(v=>!v.missing).map(v=>v.name).join(' · ')}
+function failSource(src,e){
+ const status=Number(e?.status)||0;src.lastStatus=status;
+ // Invalid credentials/access or a rejected request require attention; temporary failures do not.
+ if([400,401,403,404,405,422].includes(status)){src.error=true;return}
+ src.failures++;
+ const backoff=Math.min(60000,1500*Math.pow(2,Math.min(6,src.failures-1)));
+ src.retryAt=Date.now()+Math.max(backoff,Number(e?.retryAfter)||0,status===429?3000:0);
+}
+function wake(s,at){
+ if(!alive(s))return;
+ if(s.wakeTimer&&s.wakeAt<=at)return;
+ clearTimeout(s.wakeTimer);s.wakeAt=at;
+ s.wakeTimer=setTimeout(()=>{s.wakeTimer=0;s.wakeAt=0;kick(s)},Math.min(2147483647,Math.max(50,at-Date.now())));
+}
 async function refill(s){
- if(!alive(s)||s.fetching||s.paused||s.queue.length>=5)return;
- let source=available(s);if(!source.length){kick(s);return}
- s.fetching=true;s.fetchError='';let scanned=0;
+ if(!alive(s)||s.fetching||s.queue.length>=BUFFER_TARGET||navigator.onLine===false||Date.now()<s.nextBatchAt)return;
+ if(!available(s).length)return;
+ s.fetching=true;let scanned=0;
  try{
-  // Limited number of pages per fill to protect quota and avoid long duplicate scans.
-  for(let n=0;n<5&&alive(s)&&s.queue.length<5;n++){
-   source=available(s);if(!source.length)break;
+  // Yield between small batches even when every page contains excluded items.
+  for(let n=0;n<5&&alive(s)&&s.queue.length<BUFFER_TARGET&&navigator.onLine!==false;n++){
+   const source=available(s);if(!source.length)break;
    let src=source[s.sourceCursor++%source.length];scanned++;
    try{
     let items=await getPage(s,src);
-    if(!alive(s))return;enqueue(s,items);
-   }catch(e){if(!alive(s))return;src.error=true}
+    if(!alive(s))return;
+    src.failures=0;src.retryAt=0;src.lastStatus=0;enqueue(s,items);
+   }catch(e){if(!alive(s))return;failSource(src,e)}
    warm(s);present(s);
   }
-  if(alive(s)&&s.queue.length===0&&!available(s).length&&s.sources.some(v=>v.error))s.fetchError='Каталоги временно недоступны.';
-  if(alive(s)&&scanned>=5&&s.queue.length<5&&available(s).length)s.paused=true;
+  // Automatically continue; this is only a network pacing delay, not a game limit.
+  if(alive(s)&&scanned>=5&&s.queue.length<BUFFER_TARGET)s.nextBatchAt=Date.now()+1000;
  }finally{
   s.fetching=false;if(alive(s)){warm(s);kick(s)}
  }
@@ -253,11 +299,12 @@ function begin(k){
  if(!root||!Number.isInteger(k)||k<0||k>3)return;
  readDismissed();
  if(game)game.controller.abort();
- game={id:++serial,kind:k,controller:new AbortController(),sources:createSources(k),queue:[],known:new Set(),ready:new Map(),sourceCursor:0,current:null,preparing:false,fetching:false,paused:false,busy:false,drag:null,last:null,added:0,total:0,fetchError:''};
+ game={id:++serial,kind:k,controller:new AbortController(),sources:createSources(k),queue:[],known:new Set(),ready:new Map(),sourceCursor:0,current:null,preparing:false,fetching:false,nextBatchAt:0,wakeTimer:0,wakeAt:0,busy:false,drag:null,last:null,added:0,total:0};
  let s=game;
+ s.controller.signal.addEventListener('abort',()=>clearTimeout(s.wakeTimer),{once:true});
  root.innerHTML='<div class="sw-shell"><div class="sw-head"><div class="sw-head-label"><strong>AFTERSWIPE.</strong><small>'+esc(types[k])+'</small></div><button class="sw-close" data-sw="exit" aria-label="Закрыть">'+icons.close+'</button></div><div class="sw-session"><span id="swCount">Отмечено 0</span><button data-sw="categories">Категория ⌄</button></div><div class="sw-deck" aria-live="polite"></div><div class="sw-controls"><button data-sw="skip" class="sw-no">'+icons.left+'<span>'+skipText[k]+'</span></button><button data-sw="wish" class="sw-wish">'+eye+'<span>В желаемое</span></button><button data-sw="seen" class="sw-yes">'+icons.right+'<span>'+seenText[k]+'</span></button></div><div class="sw-extras"><button data-sw="undo" aria-label="Отменить последнее действие">'+icons.undo+'Отменить</button><button data-sw="info">'+icons.info+'Информация</button></div><div class="sw-feedback" role="status" aria-live="polite"></div></div>';
  paintField(root,null,false);refreshControls(s);
- if(!available(s).length){kick(s)}else{showState(s,'loading');refill(s)}
+ kick(s)
 }
 function refreshControls(s){
  if(!alive(s))return;
@@ -274,24 +321,43 @@ function refreshControls(s){
 }
 function showState(s,type){
  if(!alive(s)||s.current&&s.prepared)return;
- let deck=root.querySelector('.sw-deck');
+ let deck=root.querySelector('.sw-deck'),heading='',message='',actions='';
  if(type==='loading'){
-  deck.innerHTML='<div class="sw-state">'+loadingDots()+'<h2>Подбираем карточки</h2><p>'+esc(currentSourceNames(s)||'Каталоги')+'</p></div>';
+  heading='Подбираем карточки';message=currentSourceNames(s)||'Каталоги';
+ }else if(type==='waiting'){
+  const offline=navigator.onLine===false,rate=pendingSources(s).some(v=>v.lastStatus===429),retry=pendingSources(s).some(v=>v.failures>0);
+  heading=offline?'Ждём интернет':rate?'Ждём ответ каталога':retry?'Восстанавливаем связь':'Ищем дальше';
+  message=offline?'Карточки появятся автоматически, когда вернётся сеть.':rate?'Каталог временно ограничил запросы. Продолжим автоматически.':retry?'Повторяем запрос автоматически. Твои отметки сохранены.':'Исключённые и сохранённые карточки не повторяются.';
  }else{
-  let missing=s.sources.every(v=>v.missing),retry=s.sources.some(v=>v.error),more=!!available(s).length;
-  deck.innerHTML='<div class="sw-state"><h2>'+(missing?'Нужен ключ каталога':retry?'Поиск приостановлен':more?'Продолжим поиск?':'Карточки закончились')+'</h2><p>'+esc(missing?'Подключи '+s.sources.map(v=>v.name).join(', ')+' в настройках.':retry?'Не удалось получить следующую подборку. Твои отметки уже сохранены.':more?'В последних подборках не было новых произведений.': 'Новых карточек в этом каталоге больше нет. Исключённые не повторяются.')+'</p>'+
-   (missing?'<button data-sw="exit">На главную</button>':retry||more?'<button class="sw-solid" data-sw="retry">Продолжить поиск</button>':'<button class="sw-solid" data-sw="restart">Проверить снова</button>')+
-   '<button data-sw="categories">Другая категория</button></div>';
+  const missing=s.sources.every(v=>v.missing),blocked=s.sources.find(v=>v.error);
+  if(missing){heading='Нужен ключ каталога';message='Подключи '+s.sources.map(v=>v.name).join(', ')+' в настройках.';actions='<button data-sw="exit">На главную</button>'}
+  else if(blocked){const status=blocked.lastStatus;heading=status===401||status===403?'Нет доступа к каталогу':'Каталог отклонил запрос';message=blocked.name+' (HTTP '+status+'). '+(status===401||status===403?'Проверь ключ и доступ к источнику в настройках.':'Попробуй повторить позже.')+' Твои отметки сохранены.';actions='<button class="sw-solid" data-sw="retry">Повторить запрос</button><button data-sw="exit">На главную</button>'}
+  else{heading='Новых карточек пока нет';message='Доступные подборки исчерпаны. Исключённые не повторяются.';actions='<button class="sw-solid" data-sw="restart">Проверить снова</button>'}
+  actions+='<button data-sw="categories">Другая категория</button>';
+ }
+ const stamp=type+'|'+heading+'|'+message;
+ if(deck.querySelector('.sw-state')?.dataset.state!==stamp){
+  deck.innerHTML='<div class="sw-state" data-state="'+esc(stamp)+'">'+(type==='end'?'':loadingDots())+'<h2>'+esc(heading)+'</h2><p>'+esc(message)+'</p>'+actions+'</div>';
  }
  refreshControls(s);
 }
 function kick(s){
  if(!alive(s))return;
  present(s);
- if(s.current||s.preparing||s.busy){if(!s.fetching&&!s.paused&&s.queue.length<3&&available(s).length)refill(s);return}
- if(s.fetching){showState(s,'loading');return}
- if(!s.paused&&available(s).length){showState(s,'loading');refill(s);return}
- showState(s,'end');
+ const showing=!!s.current||s.preparing||s.busy;
+ if(s.fetching){if(!showing)showState(s,'loading');return}
+ if(s.queue.length>=BUFFER_LOW||s.busy)return;
+ const pending=pendingSources(s);
+ if(!pending.length){if(!showing)showState(s,'end');return}
+ const now=Date.now(),offline=navigator.onLine===false;
+ const nextAt=Math.max(s.nextBatchAt,Math.min(...pending.map(v=>v.retryAt)),offline?now+15000:0);
+ if(nextAt>now){
+  if(!showing)showState(s,'waiting');
+  wake(s,nextAt);return
+ }
+ clearTimeout(s.wakeTimer);s.wakeTimer=0;s.wakeAt=0;
+ if(!showing)showState(s,'loading');
+ refill(s);
 }
 async function present(s){
  if(!alive(s)||s.current||s.preparing||s.busy)return;
@@ -305,7 +371,7 @@ async function present(s){
  if(!eligible(x)){s.ready.delete(x);s.current=null;s.preparing=false;s.prepared=null;kick(s);return}
  s.prepared=p;s.preparing=false;drawCard(s);
  warm(s);
- if(s.queue.length<3&&!s.fetching&&!s.paused&&available(s).length)refill(s);
+ kick(s);
 }
 function drawCard(s){
  if(!alive(s)||!s.current||!s.prepared)return;
@@ -423,7 +489,7 @@ document.addEventListener('click',e=>{
  else if(a==='kind')begin(+v);
  else if(a==='categories')backToCategories();
  else if(a==='restart'&&s)begin(s.kind);
- else if(a==='retry'&&s){s.paused=false;s.sources.forEach(v=>v.error=false);kick(s)}
+ else if(a==='retry'&&s){s.sources.forEach(v=>{if(v.error){v.error=false;v.retryAt=0;v.failures=0;v.lastStatus=0}});kick(s)}
  else if(s&&['skip','wish','seen'].includes(a))decide(s,a);
  else if(a==='undo'&&s)undo(s);
  else if(a==='info'&&s?.current&&!s.busy&&!s.preparing&&!modalEl.open){
@@ -431,6 +497,8 @@ document.addEventListener('click',e=>{
   openPrepared(s.current,false,null,false,'swipe');
  }
 });
+window.addEventListener('online',()=>{if(game){game.sources.forEach(v=>{if(!v.error&&v.lastStatus===0)v.retryAt=0});clearTimeout(game.wakeTimer);game.wakeTimer=0;game.wakeAt=0;kick(game)}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&game)kick(game)});
 document.addEventListener('keydown',e=>{
  if(!root||modalEl.open)return;
  if(e.key==='Escape'){e.preventDefault();stop()}
