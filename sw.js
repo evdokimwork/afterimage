@@ -1,4 +1,4 @@
-const VERSION='10.3';
+const VERSION='10.4';
 const CACHE='afterimage-v'+VERSION;
 const FILES=['./','index.html','style.css','app.js','placeholder.svg','icon.svg','manifest.json','grain.svg','effects.js','swipe.js','swipe.js?v='+VERSION,'effects.js?v='+VERSION,'style.css?v='+VERSION,'app.js?v='+VERSION];
 const scope=new URL(self.registration.scope);

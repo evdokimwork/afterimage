@@ -1,10 +1,10 @@
-/* AFTERSWIPE — independent, paginated library game. No changes to the saved schema. */
+/* AFTERSWIPE — independent, paginated library game. Dismissed items persist separately; library schema unchanged. */
 (()=>{
 'use strict';
 let game=null,root=null,openingScroll=0,serial=0;
 const modalEl=$('#modal'),mot=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const seenText=['Смотрел','Смотрел','Прочитано','Пройдено'];
-const skipText=['Не смотрел','Не смотрел','Не читал','Не играл'];
+const skipText=['Не предлагать','Не предлагать','Не предлагать','Не предлагать'];
 const icons={
  left:'<svg viewBox="0 0 24 24"><path d="m14 5-7 7 7 7M7 12h13"/></svg>',
  right:'<svg viewBox="0 0 24 24"><path d="m10 5 7 7-7 7M17 12H4"/></svg>',
@@ -45,7 +45,62 @@ function equal(a,b){
  return overlap&&(!ay||!by||ay===by);
 }
 function stored(x){return data.find(y=>equal(x,y))}
-function eligible(x){return typeof x?.t==='string'&&!!x.t.trim()&&!stored(x)}
+// Keep only catalogue identity, not posters or descriptions. Separate from the library.
+const dismissedStorage='af-swipe-dismissed';
+let dismissed=[],dismissedRaw=null,dismissedKeys=new Set(),dismissedNames=new Set(),dismissedUnknownYear=new Set();
+function identity(x){
+ const r={k:x.k,t:x.t};
+ for(const k of ['ext','remote','imdbId','imdb','originalTitle','y','author']){
+  if(x[k]!==null&&x[k]!==undefined&&['string','number'].includes(typeof x[k]))r[k]=x[k];
+ }
+ return r;
+}
+function indexDismissal(x){
+ for(const k of keys(x))dismissedKeys.add(k);
+ for(const t of names(x)){
+  const key=x.k+':'+t;dismissedNames.add(key);
+  if(!yearOf(x))dismissedUnknownYear.add(key);
+ }
+}
+function setDismissedState(items){
+ dismissed=items;dismissedKeys.clear();dismissedNames.clear();dismissedUnknownYear.clear();
+ for(const x of items)indexDismissal(x);
+}
+function readDismissed(){
+ try{
+  const raw=localStorage.getItem(dismissedStorage)||'[]';
+  if(raw===dismissedRaw)return;
+  const rows=JSON.parse(raw);
+  if(Array.isArray(rows)){setDismissedState(rows.filter(x=>x&&Number.isInteger(x.k)&&x.k>=0&&x.k<=3&&typeof x.t==='string'&&x.t.trim()));dismissedRaw=raw}
+ }catch{/* Preserve the last known state if storage cannot be read. */}
+}
+function isDismissed(x){
+ if(keys(x).some(k=>dismissedKeys.has(k)))return true;
+ const missingYear=!yearOf(x);
+ return names(x).some(t=>(missingYear?dismissedNames:dismissedUnknownYear).has(x.k+':'+t));
+}
+function commitDismissed(items){
+ try{const raw=JSON.stringify(items);localStorage.setItem(dismissedStorage,raw);dismissedRaw=raw;return true}
+ catch{return false}
+}
+function dismiss(x){
+ // Re-read before mutation to avoid losing an exclusion made in another open tab.
+ readDismissed();
+ if(isDismissed(x))throw Error('Это произведение уже исключено.');
+ const entry={...identity(x),token:window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)};
+ if(!commitDismissed([...dismissed,entry]))throw Error('Не удалось сохранить исключение. Освободи место в браузере.');
+ dismissed.push(entry);indexDismissal(entry);return entry;
+}
+function restoreDismissal(entry){
+ readDismissed();
+ const next=dismissed.filter(x=>x.token!==entry.token);
+ if(next.length===dismissed.length)return true;
+ if(!commitDismissed(next))return false;
+ setDismissedState(next);return true;
+}
+readDismissed();
+window.addEventListener('storage',e=>{if(e.key===dismissedStorage||e.key===null)readDismissed()});
+function eligible(x){return typeof x?.t==='string'&&!!x.t.trim()&&!isDismissed(x)&&!stored(x)}
 function enqueue(s,items){
  for(let x of items){
   if(!eligible(x))continue;
@@ -176,11 +231,12 @@ function scoreHTML(p){
 function setText(s,text){if(alive(s))root.querySelector('.sw-feedback').textContent=text||''}
 function statusText(x){let old=stored(x);return old?.s===0?'В желаемом':old&&old.s!==2?status(old):''}
 function chooseCategory(){
- root.innerHTML='<div class="sw-shell sw-setup"><div class="sw-head"><strong>AFTERSWIPE.</strong><button class="sw-close" data-sw="exit" aria-label="Закрыть">'+icons.close+'</button></div><div class="sw-intro"><h1>Вспомни<br>любимые истории.</h1><p>Выбери категорию — и пополняй библиотеку.</p></div><div class="sw-types">'+types.map((t,i)=>'<button data-sw="kind:'+i+'" style="--sw-color:'+ink[i]+'">'+glyph(i)+'<strong>'+esc(t)+'</strong></button>').join('')+'</div><div class="sw-explain"><span>'+icons.left+'<span>Пропустить</span></span><span>'+icons.right+'<span>Завершено</span></span></div></div>';
+ root.innerHTML='<div class="sw-shell sw-setup"><div class="sw-head"><strong>AFTERSWIPE.</strong><button class="sw-close" data-sw="exit" aria-label="Закрыть">'+icons.close+'</button></div><div class="sw-intro"><h1>Вспомни<br>любимые истории.</h1><p>Выбери категорию — и пополняй библиотеку.</p></div><div class="sw-types">'+types.map((t,i)=>'<button data-sw="kind:'+i+'" style="--sw-color:'+ink[i]+'">'+glyph(i)+'<strong>'+esc(t)+'</strong></button>').join('')+'</div><div class="sw-explain"><span>'+icons.left+'<span>Не предлагать</span></span><span>'+icons.right+'<span>Завершено</span></span></div></div>';
  paintField(root,null,false);
 }
 function open(){
  if(root)return;
+ readDismissed();
  openingScroll=window.scrollY;document.activeElement?.blur();globalController?.abort();clearTimeout(globalTimer);
  root=document.createElement('section');root.className='sw-overlay';
  root.setAttribute('role','region');root.setAttribute('aria-label','AFTERSWIPE');
@@ -195,6 +251,7 @@ function stop(){
 }
 function begin(k){
  if(!root||!Number.isInteger(k)||k<0||k>3)return;
+ readDismissed();
  if(game)game.controller.abort();
  game={id:++serial,kind:k,controller:new AbortController(),sources:createSources(k),queue:[],known:new Set(),ready:new Map(),sourceCursor:0,current:null,preparing:false,fetching:false,paused:false,busy:false,drag:null,last:null,added:0,total:0,fetchError:''};
  let s=game;
@@ -222,8 +279,8 @@ function showState(s,type){
   deck.innerHTML='<div class="sw-state">'+loadingDots()+'<h2>Подбираем карточки</h2><p>'+esc(currentSourceNames(s)||'Каталоги')+'</p></div>';
  }else{
   let missing=s.sources.every(v=>v.missing),retry=s.sources.some(v=>v.error),more=!!available(s).length;
-  deck.innerHTML='<div class="sw-state"><h2>'+(missing?'Нужен ключ каталога':retry?'Поиск приостановлен':more?'Продолжим поиск?':'Карточки закончились')+'</h2><p>'+esc(missing?'Подключи '+s.sources.map(v=>v.name).join(', ')+' в настройках.':retry?'Не удалось получить следующую подборку. Твои отметки уже сохранены.':more?'В последних подборках не было новых произведений.': 'Ты просмотрел все доступные карточки в этой ленте.')+'</p>'+
-   (missing?'<button data-sw="exit">На главную</button>':retry||more?'<button class="sw-solid" data-sw="retry">Продолжить поиск</button>':'<button class="sw-solid" data-sw="restart">Начать снова</button>')+
+  deck.innerHTML='<div class="sw-state"><h2>'+(missing?'Нужен ключ каталога':retry?'Поиск приостановлен':more?'Продолжим поиск?':'Карточки закончились')+'</h2><p>'+esc(missing?'Подключи '+s.sources.map(v=>v.name).join(', ')+' в настройках.':retry?'Не удалось получить следующую подборку. Твои отметки уже сохранены.':more?'В последних подборках не было новых произведений.': 'Новых карточек в этом каталоге больше нет. Исключённые не повторяются.')+'</p>'+
+   (missing?'<button data-sw="exit">На главную</button>':retry||more?'<button class="sw-solid" data-sw="retry">Продолжить поиск</button>':'<button class="sw-solid" data-sw="restart">Проверить снова</button>')+
    '<button data-sw="categories">Другая категория</button></div>';
  }
  refreshControls(s);
@@ -270,15 +327,15 @@ function updateLibrary(next){
 function transact(s,action){
  const x=s.current,p=s.prepared;
  if(stored(x))throw Error('Это произведение уже есть в библиотеке.');
- let after=null;
- if(action!=='skip'){
+ let after=null,removed=null;
+ if(action==='skip'){removed=dismiss(x)}else{
   const remote={...x};for(let k of ['id','r','s','p','n','f','finishedAt'])delete remote[k];
   if(p.cover)remote.img=p.cover;
   if(p.rows.length)remote.platformRating={value:p.rows.reduce((n,r)=>n+r.n,0)/p.rows.length,sources:p.rows.length,at:Date.now()};
   after={...remote,id:window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),s:action==='seen'?2:0,r:0,p:action==='seen'?100:0,n:'',f:false,finishedAt:action==='seen'?Date.now():null};
   if(!updateLibrary([...data,after]))throw Error('Не удалось сохранить. Освободи место в браузере.');
  }
- return {item:x,prepared:p,before:null,after,changed:!!after,action};
+ return {item:x,prepared:p,before:null,after,removed,changed:!!after,action};
 }
 function transition(card,x,y,angle,opacity){
  if(!card)return Promise.resolve();
@@ -295,7 +352,7 @@ async function decide(s,action,dx=0){
  catch(e){setText(s,e.message);s.busy=false;resetDrag(s,root.querySelector('.sw-card'));refreshControls(s);return}
  s.last=tx;s.total++;if(tx.changed)s.added++;
  if(oldLast&&oldLast.item!==s.current)s.ready.delete(oldLast.item);
- setText(s,action==='seen'?'Добавлено в завершённое':action==='wish'?(tx.changed?'Добавлено в желаемое':'Уже в желаемом'):'Пропущено');
+ setText(s,action==='seen'?'Добавлено в завершённое':action==='wish'?(tx.changed?'Добавлено в желаемое':'Уже в желаемом'):'Больше не предложим');
  refreshControls(s);
  let card=root.querySelector('.sw-card'),direction=action==='skip'?-1:1;
  if(card){
@@ -311,6 +368,7 @@ async function decide(s,action,dx=0){
 function undo(s){
  if(!alive(s)||s.busy||!s.last)return;
  let tx=s.last;
+ if(tx.removed&&!restoreDismissal(tx.removed)){setText(s,'Не удалось отменить исключение');return}
  if(tx.after){
   const n=data.findIndex(x=>x.id===tx.after.id),next=[...data];
   if(n<0){setText(s,'Запись изменилась, отмена недоступна');s.last=null;refreshControls(s);return}
@@ -323,7 +381,7 @@ function undo(s){
 }
 function showChoice(card,action,strength){
  card.style.setProperty('--sw-strength',String(Math.max(0,Math.min(1,strength))));
- if(card.dataset.choice!==(action||'')){card.dataset.choice=action||'';card.querySelector('.sw-choice').textContent=action==='skip'?'Пропустить':action==='seen'?'Завершено':action==='wish'?'В желаемое':''}
+ if(card.dataset.choice!==(action||'')){card.dataset.choice=action||'';card.querySelector('.sw-choice').textContent=action==='skip'?'Не предлагать':action==='seen'?'Завершено':action==='wish'?'В желаемое':''}
 }
 function resetDrag(s,card){
  s.drag=null;if(!card)return;card.classList.remove('sw-dragging','sw-enter');
