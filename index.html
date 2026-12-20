@@ -1,1 +1,36 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#09090e"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style.css?v=10.7"><title>AFTERIMAGE</title></head><body><div class="light"></div><main><header><span>AFTERIMAGE.</span><button id="add" aria-label="Добавить произведение">＋</button></header><div id="view"></div></main><nav aria-label="Разделы" id="nav"></nav><dialog id="modal"></dialog><script src="app.js?v=10.7"></script><script src="effects.js?v=10.7"></script><script src="swipe.js?v=10.7"></script><script src="mark.js?v=10.7"></script></body></html>
+<!doctype html>
+<html lang="ru" class="ai-splash-active"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#09090e"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json"><title>AFTERIMAGE</title>
+<style>
+html.ai-splash-active,html.ai-splash-active body{overflow:hidden}
+@font-face{font-family:AfterimageSplash;src:url('splash-font.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+#ai-splash{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:2147483640;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 50% 46%,#10141c 0%,#080b11 40%,#07080c 76%);color:#fff;opacity:1;transition:opacity .42s ease;touch-action:none}
+#ai-splash[hidden]{display:none!important}
+#ai-splash.ai-fade{opacity:0;pointer-events:none}
+#ai-splash::after{content:'';position:absolute;top:0;right:0;bottom:0;left:0;inset:0;z-index:4;pointer-events:none;background:url('splash-grain.png') repeat;background-size:150px;mix-blend-mode:screen;opacity:.72}
+#ai-splash .ai-logo{position:absolute;left:50%;top:49%;width:88%;max-width:520px;height:1.55em;transform:translate(-50%,-50%);font-family:AfterimageSplash,Arial,sans-serif;font-size:clamp(23px,9vw,54px);font-weight:700;line-height:1;white-space:nowrap;letter-spacing:0;text-align:center}
+#ai-splash .ai-still{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font:inherit;color:#fff4e8;text-shadow:0 0 7px #ff9a4f,0 0 16px #2b9edb;letter-spacing:-.02em}
+#ai-splash .ai-glyph-ready .ai-still{display:none}
+#ai-splash .ai-letter{position:absolute;top:50%;left:0;display:block;font:inherit;line-height:1;transform-origin:left center;white-space:pre;will-change:transform;text-align:left;letter-spacing:0}
+#ai-splash .ai-dots{position:absolute;left:50%;top:73.5%;width:50px;height:50px;transform:translate(-50%,-50%)}
+#ai-splash .ai-dots i{position:absolute;left:var(--x);top:var(--y);width:5px;height:5px;background:var(--c);box-shadow:0 0 4px var(--c),0 0 9px var(--c);border-radius:100%;transform:translate(-50%,-50%);animation:ai-dot 1.65s steps(1,end) infinite;animation-delay:var(--d);opacity:.2}
+@keyframes ai-dot{0%{opacity:1}8.333%{opacity:.82}16.667%{opacity:.55}25%{opacity:.32}41.667%,100%{opacity:.16}}
+#ai-splash .ai-preview-close{position:absolute;z-index:6;top:calc(12px + env(safe-area-inset-top,0px));right:16px;min-width:44px;min-height:44px;border:1px solid #ffffff36;border-radius:50%;background:#151a23d9;color:#fff;font:25px/1 -apple-system,BlinkMacSystemFont,Arial,sans-serif;cursor:pointer;display:grid;place-items:center;padding:0;box-shadow:none}
+#ai-splash .ai-preview-close:focus{outline:none;box-shadow:0 0 0 2px #8bdcff}
+#ai-splash .ai-preview-close:focus:not(:focus-visible){outline:none;box-shadow:none}
+#ai-splash .ai-preview-close[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){#ai-splash{transition:none}#ai-splash .ai-dots i{animation:none;opacity:.72}}
+</style>
+<link rel="stylesheet" href="style.css?v=10.8">
+</head><body>
+<div id="ai-splash" role="status" aria-label="Запуск AFTERIMAGE"><div class="ai-logo" aria-hidden="true"><span class="ai-still">AFTERIMAGE.</span></div><div class="ai-dots" aria-hidden="true"></div><button type="button" class="ai-preview-close" hidden aria-label="Закрыть предпросмотр">×</button></div>
+<script>
+/* Fail open even if the remaining scripts fail to download. No data/key/cache changes. */
+window.aiSplashGuard=setTimeout(function(){var el=document.getElementById('ai-splash');if(el&&!el.dataset.preview){if(window.AfterimageSplash){window.AfterimageSplash.ready()}else{el.hidden=true;document.documentElement.classList.remove('ai-splash-active');el.setAttribute('aria-hidden','true')}}},8000);
+</script>
+<script src="splash.js?v=10.8"></script>
+<div class="light"></div><main><header><span>AFTERIMAGE.</span><button id="add" aria-label="Добавить произведение">＋</button></header><div id="view"></div></main><nav aria-label="Разделы" id="nav"></nav><dialog id="modal"></dialog>
+<script src="app.js?v=10.8"></script><script src="effects.js?v=10.8"></script><script src="swipe.js?v=10.8"></script><script src="mark.js?v=10.8"></script>
+<script>if(window.AfterimageSplash){window.AfterimageSplash.ready()}else{clearTimeout(window.aiSplashGuard);document.documentElement.classList.remove('ai-splash-active');document.getElementById('ai-splash').hidden=true}</script>
+</body></html>
