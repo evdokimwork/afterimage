@@ -562,3 +562,46 @@ body dialog.am-note-dialog[open]{width:calc(100% - 32px);max-width:470px;max-hei
 @media(max-width:350px){.am-shell{padding-left:12px;padding-right:12px}.am-rating{padding-left:10px;padding-right:10px}.am-card-copy{left:12px;right:12px;bottom:12px}.am-note{font-size:11px!important}.am-actions button{font-size:13px!important}}
 @media(prefers-reduced-motion:reduce){.am-field,.am-card,.am-card.am-leave,.am-pulse.flash{animation:none!important}.am-field,.am-ticks i,.am-progress i{transition:none!important}}
 body dialog.am-note-dialog[open]{bottom:var(--am-keyboard,0px);max-height:min(90dvh,var(--am-note-height,90dvh))}
+
+/* 0.10.9 – direct, finger-following rating controls and a compact AFTERMATCH survey. */
+#rating,#am-range,.dual,.dual input[type=range]{touch-action:none!important;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#rating,#am-range{top:0;right:0;bottom:0;left:0;cursor:ew-resize;min-height:44px;padding:0;z-index:2}
+.ratingtrack .ticks,.am-track .am-ticks,.dual .track{pointer-events:none}
+#rating:focus:not(:focus-visible),#am-range:focus:not(:focus-visible),.dual input:focus:not(:focus-visible){outline:none}
+body dialog.matchsetup-v2{top:0;left:0;right:0;bottom:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+.matchsetup-v2 h1{margin:12px 0 20px}
+.match-form,.match-selector{min-width:0;padding:0;margin:0;border:0}
+.match-section{margin:0 0 24px}
+.match-source-panel{display:grid;gap:15px}
+.match-selector legend,.matchsetup-v2 .match-count legend{font-size:19px;line-height:1.25;font-weight:600;margin:0 0 10px;padding:0;color:#f5f4fa}
+.match-segments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;background:#1b1b25;border:1px solid #ffffff20;border-radius:20px}
+.match-segment{display:block;position:relative;min-width:0;margin:0;cursor:pointer}
+.match-segment input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
+.match-segment span{display:flex;align-items:center;justify-content:center;text-align:center;min-height:42px;padding:7px 3px;border-radius:15px;color:#c9c6d3;font-size:clamp(11px,3.8vw,15px);line-height:1.12;border:1px solid transparent;transition:background .16s ease,color .16s ease}
+.match-segment input:checked+span{background:linear-gradient(120deg,#5b4b8290,#315a8a99);color:white;border-color:#c0b9f08a;box-shadow:0 0 12px #7577e124;}
+.match-segment input:focus-visible+span{outline:2px solid #a6d9fc;outline-offset:1px}
+.match-context{display:block;font-size:11.5px;line-height:1.4;color:#aaa9b7;margin:8px 3px 0}
+.match-filter-hint{display:block;margin:0 0 10px;font-size:11px;line-height:1.35;color:#a8a7b3}
+.matchsetup-v2 .filtergroup h2{margin-bottom:5px}.matchsetup-v2 .filtergroup{margin-bottom:20px}
+.matchsetup-v2 .festive-hint{margin:8px 0 0;font-size:11.5px;color:#bbb5aa}
+.matchsetup-v2 .filter-chip.festive-chip{background:linear-gradient(#1b2221,#1b151c) padding-box,linear-gradient(125deg,#5ebd91aa,#c89e54,#a63c54) border-box!important;border:1px solid transparent!important;box-shadow:0 0 10px #dca35a22!important;border-radius:999px!important;color:#ffe4a8!important}
+.matchsetup-v2 .filter-chip.festive-chip span{color:inherit!important;gap:6px;padding:7px 11px!important}
+.festive-spark{width:15px;height:15px;flex:none;color:#f0d7a2;filter:drop-shadow(0 0 3px #ffd47988)}
+.matchsetup-v2 .filter-chip.festive-chip[data-state="1"]{background:linear-gradient(125deg,#245a45,#6d283c) padding-box,linear-gradient(125deg,#75de9b,#ffdd8f,#f1898b) border-box!important;box-shadow:0 0 12px #f4bc5840!important}
+.matchsetup-v2 .filter-chip.festive-chip[data-state="2"]{background:linear-gradient(#352026,#352026) padding-box,linear-gradient(125deg,#ad3a51,#f0a184) border-box!important;color:#ffaeb8!important}
+.match-ranges{padding-top:2px}.match-ranges h2{margin:16px 0 8px}
+.match-extras{border:1px solid #ffffff25;background:#ffffff0b;border-radius:20px;margin:16px 0 24px;overflow:hidden}
+.match-extras summary{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;padding:13px 15px;min-height:62px;cursor:pointer;color:#f8f6fc;font-weight:550;font-size:15px}
+.match-extras summary::-webkit-details-marker{display:none}.match-extras summary small{display:block;font-size:11px;font-weight:400;color:#b9b7c8;margin-top:3px}.match-extras summary i{font-style:normal;font-size:19px;color:#bbb8cc;transition:transform .18s}.match-extras[open] summary i{transform:rotate(180deg)}
+.match-extra-body{border-top:1px solid #ffffff1b;padding:4px 14px 10px}
+.match-toggle{display:flex;align-items:center;justify-content:space-between;min-height:48px;gap:12px;position:relative;font-size:14px;cursor:pointer;margin:0}
+.match-toggle input{position:absolute;right:0;opacity:0;width:45px;height:30px;margin:0}
+.match-toggle i{display:block;position:relative;width:42px;height:25px;border:1px solid #ffffff30;background:#2e303c;border-radius:20px;flex:none;pointer-events:none}
+.match-toggle i:after{content:'';position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#c9c7d7;transition:transform .16s ease,background .16s}
+.match-toggle input:checked+i{background:linear-gradient(120deg,#3a7cbf,#8761a5);border-color:#c4c6ef80}.match-toggle input:checked+i:after{transform:translateX(17px);background:#fff}
+.match-toggle input:focus-visible+i{outline:2px solid #b2e0ff}.match-toggle.unavailable{opacity:.52;cursor:default}
+.match-configure{display:flex;align-items:center;justify-content:space-between;gap:4px}.match-configure small{font-size:11px}.match-configure button{border:0;background:transparent;color:#a6d9ff;padding:7px;min-height:36px;font-size:12px}
+.match-launch{position:sticky;bottom:0;z-index:3;padding:12px 0 calc(4px + env(safe-area-inset-bottom,0px));background:linear-gradient(transparent,#050507 18%,#050507 100%);margin-top:8px}
+.match-launch .primary{width:100%;min-height:47px}.match-launch #matchmsg{margin:6px 0 0;font-size:12.5px;line-height:1.35}.match-launch #matchmsg:empty{display:none}
+@media(max-width:350px){.match-segment span{font-size:11px}.matchsetup-v2 .festive-hint{font-size:10px}.match-toggle{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.match-toggle i:after,.match-segment span,.match-extras summary i{transition:none}}
