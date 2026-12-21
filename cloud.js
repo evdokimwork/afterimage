@@ -5,7 +5,7 @@
 const ORIGIN='https://uxlhparwcbhvlqhfhgra.supabase.co';
 const KEY='sb_publishable_TPZGa_Es2-n0ma8_U3IPyw_goZ5eoXU';
 const HOME='https://evdokimwork.github.io/afterimage/';
-const VERSION='1.0.0-beta.1', TOKEN_KEY='ai-beta-session-v1', PREFIX='ai-beta-account-v1:';
+const VERSION='1.0.0-beta.2', TOKEN_KEY='ai-beta-session-v1', PREFIX='ai-beta-account-v1:';
 const legacyKeys=['af-data','af-settings','af-swipe-dismissed'];
 const raw=window.localStorage, q=s=>document.querySelector(s), jsonCopy=v=>JSON.parse(JSON.stringify(v));
 let session=null, member=null, ownerId=null, state=null, stateKey='', lastDisk=null;
@@ -269,7 +269,7 @@ async function launch(){
  if(started)return;
  started=true;clearTimeout(timer);
  try{
-  for(const name of ['achievements.js','app.js','effects.js','swipe.js','mark.js']){
+  for(const name of ['achievements.js','app.js','effects.js','swipe.js','mark.js','social.js']){
    await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=name+'?v='+VERSION;s.async=false;s.onload=resolve;s.onerror=()=>reject(Error('App resource unavailable'));document.body.append(s)});
   }
   document.documentElement.classList.remove('beta-locked');q('#beta-gate').hidden=true;
@@ -375,7 +375,7 @@ document.addEventListener('visibilitychange',onVisible);
 window.addEventListener('online',()=>{if(started)checkAccess()});
 window.addEventListener('storage',e=>{if(e.key===TOKEN_KEY&&started){const latest=read(TOKEN_KEY,null);if(!latest||latest.user_id!==ownerId){document.documentElement.classList.add('beta-locked');started=false;location.reload()}}});
 setInterval(()=>{if(started&&document.visibilityState==='visible')checkAccess()},120000);
-window.AfterimageCloud={storage,flush,accountPage};
+window.AfterimageCloud={storage,flush,accountPage,social:(cmd,a={})=>{if(!started||!member)throw err('Account locked',403);return rpc('ai_social',{cmd,a})}};
 function authCallback(){
  const p=new URLSearchParams(location.hash.slice(1));
  if(p.has('access_token')||p.has('error')||p.has('error_description')){
