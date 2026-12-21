@@ -68,7 +68,7 @@ function setDismissedState(items){
 }
 function readDismissed(){
  try{
-  const raw=localStorage.getItem(dismissedStorage)||'[]';
+  const raw=window.AfterimageCloud.storage.getItem(dismissedStorage)||'[]';
   if(raw===dismissedRaw)return;
   const rows=JSON.parse(raw);
   if(Array.isArray(rows)){setDismissedState(rows.filter(x=>x&&Number.isInteger(x.k)&&x.k>=0&&x.k<=3&&typeof x.t==='string'&&x.t.trim()));dismissedRaw=raw}
@@ -80,7 +80,7 @@ function isDismissed(x){
  return names(x).some(t=>(missingYear?dismissedNames:dismissedUnknownYear).has(x.k+':'+t));
 }
 function commitDismissed(items){
- try{const raw=JSON.stringify(items);localStorage.setItem(dismissedStorage,raw);dismissedRaw=raw;return true}
+ try{const raw=JSON.stringify(items);window.AfterimageCloud.storage.setItem(dismissedStorage,raw);dismissedRaw=raw;return true}
  catch{return false}
 }
 function dismiss(x){

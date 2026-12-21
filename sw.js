@@ -1,6 +1,6 @@
-const VERSION='10.12';
+const VERSION='1.0.0-beta.1';
 const CACHE='afterimage-v'+VERSION;
-const FILES=['./','index.html','style.css','app.js','placeholder.svg','icon.svg','manifest.json','grain.svg','grain-fine.png','achievement-art.png','achievements.js','achievements.js?v='+VERSION,'splash.js','splash-font.ttf','splash-grain.png','splash.js?v='+VERSION,'effects.js','swipe.js','mark.js','mark.js?v='+VERSION,'swipe.js?v='+VERSION,'effects.js?v='+VERSION,'style.css?v='+VERSION,'app.js?v='+VERSION];
+const FILES=['./','index.html','style.css','app.js','cloud.js','cloud.js?v='+VERSION,'placeholder.svg','icon.svg','manifest.json','grain.svg','grain-fine.png','achievement-art.png','achievements.js','achievements.js?v='+VERSION,'splash.js','splash-font.ttf','splash-grain.png','splash.js?v='+VERSION,'effects.js','swipe.js','mark.js','mark.js?v='+VERSION,'swipe.js?v='+VERSION,'effects.js?v='+VERSION,'style.css?v='+VERSION,'app.js?v='+VERSION];
 const scope=new URL(self.registration.scope);
 const absolute=path=>new URL(path,scope).href;
 

@@ -673,3 +673,52 @@ body .realoptic:after{background-size:auto,64px 64px}
 .dot-loader i{background-size:64px 64px,auto}
 /* Preserve tiny, sharp silhouettes next to a nickname. */
 .ach-pins .ach-art{filter:drop-shadow(0 1px 2px #000b)}
+
+/* 1.0 — account gateway. A separate, quiet original composition, never the main library. */
+html.beta-locked main,html.beta-locked #nav,html.beta-locked .light,html.beta-locked #modal{display:none!important}
+html:not(.beta-locked) #beta-gate{display:none!important}
+#beta-gate{position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:2000;isolation:isolate;overflow:auto;overscroll-behavior:contain;color:#f8f6fb;background:#08090e;display:flex;flex-direction:column;align-items:center;padding:calc(env(safe-area-inset-top,0px) + 32px) 25px calc(env(safe-area-inset-bottom,0px) + 24px)}
+#beta-gate::before{content:'';position:fixed;top:0;right:0;bottom:0;left:0;inset:0;z-index:-1;background:radial-gradient(ellipse 75% 36% at 92% 9%,#1d4b8cb0 0%,#20315d60 29%,transparent 100%),radial-gradient(ellipse 68% 32% at 4% 68%,#5f2b224f 0%,transparent 100%),radial-gradient(ellipse 70% 31% at 100% 100%,#3b24604a,transparent 90%),#08090e}
+#beta-gate::after{content:'';position:fixed;top:0;right:0;bottom:0;left:0;inset:0;pointer-events:none;z-index:-1;background:url('grain-fine.png') repeat;background-size:64px 64px;opacity:.34;mask-image:linear-gradient(180deg,#000 0%,#0007 51%,transparent 92%)}
+.beta-shell{width:100%;max-width:415px;min-height:100%;display:grid;align-content:center;gap:22px;margin:auto;flex:none}
+.beta-wordmark{display:block;color:#f8f7fd;font-size:15px;font-weight:600;letter-spacing:5px;text-align:center;margin:0 auto}
+.beta-visual{position:relative;width:min(264px,75vw);height:126px;margin:0 auto;overflow:hidden;isolation:isolate;-webkit-mask-image:radial-gradient(ellipse at center,#000 16%,#000c 42%,transparent 70%);mask-image:radial-gradient(ellipse at center,#000 16%,#000c 42%,transparent 70%)}
+.beta-visual::before,.beta-visual::after{content:'';position:absolute;top:-38%;right:1%;bottom:-38%;left:1%;inset:-38% 1%;border-radius:48%;background:radial-gradient(ellipse at 38% 52%,#ffa575,transparent 58%),radial-gradient(ellipse at 65% 45%,#69adff,transparent 60%);background:conic-gradient(from 220deg,transparent 0deg,#cf6f4240 38deg,#fbb075 80deg,#e1f3ff 109deg,#4685f1 140deg,#1a306600 191deg,transparent 360deg);transform:rotate(-25deg) scale(1.05,.48);filter:blur(13px);opacity:.84;animation:beta-light 8s ease-in-out infinite alternate}
+.beta-visual::after{top:-20%;right:5%;bottom:-20%;left:5%;inset:-20% 5%;transform:rotate(22deg) scale(.92,.44);filter:blur(8px);opacity:.64;animation-delay:-4s}
+.beta-visual>i{display:none}
+@keyframes beta-light{0%{translate:-9px -5px;scale:.9 1;rotate:-5deg}100%{translate:13px 10px;scale:1.04 1.13;rotate:4deg}}
+.beta-intro h1{font-size:clamp(29px,8.5vw,39px);line-height:1.08;letter-spacing:-.9px;font-weight:650;margin:0 0 7px;text-align:left}
+.beta-intro p{font-size:14px;color:#b9bbcc;line-height:1.45;margin:0}
+.beta-form{display:grid;gap:13px}
+.beta-form label{display:grid;gap:7px;margin:0;font-size:13px;font-weight:500;color:#d9d8e6}
+.beta-form input{border:1px solid #ffffff36;background:#20212cbd;color:#fff;padding:15px 15px;border-radius:16px;font-size:16px;box-shadow:inset 0 1px 2px #ffffff12;min-height:53px;width:100%;outline:none}
+.beta-form input:focus{border-color:#a8c8fa;box-shadow:0 0 0 2px #81b9ff24}
+.beta-pass{position:relative;display:block}
+.beta-pass input{padding-right:60px}
+.beta-pass button{position:absolute;top:3px;right:4px;bottom:3px;background:transparent!important;border:0!important;box-shadow:none!important;font-size:12px;color:#b9bfd1;min-width:52px;padding:5px}
+.beta-action{min-height:53px!important;width:100%;padding:14px 18px;font-size:16px;font-weight:650;border-radius:18px!important;border:1px solid #ffffff60!important;background:linear-gradient(110deg,#3b58a4 0%,#6b578f 48%,#a15e63 100%)!important;color:white;box-shadow:0 8px 26px #0005,inset 0 1px 1px #ffffff23!important}
+.beta-secondary{min-height:49px!important;width:100%;font-size:14px;border:1px solid #ffffff34!important;border-radius:16px!important;background:#22232b99!important;color:#e4e6f4}
+.beta-quiet{min-height:44px;background:transparent!important;border:0!important;color:#c0c6d6!important;font-size:13px;box-shadow:none!important;text-align:center;width:100%}
+.beta-form button:disabled,.beta-action:disabled{opacity:.55;cursor:wait}
+.beta-message{font-size:13px;line-height:1.45;color:#ffc6b8;min-height:0;margin:0;text-align:left;overflow-wrap:anywhere}
+.beta-message:empty{display:none}
+.beta-footer{margin:0;text-align:center;font-size:11px;letter-spacing:1.7px;color:#a8a9b6}
+.beta-footer .beta-lock{display:inline-flex;align-items:center;gap:6px;letter-spacing:.1px;font-size:12px;color:#b5b6c4;margin-bottom:8px}
+.beta-footer svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.6}
+.beta-initial{text-align:center;color:#cdd0de;font-size:14px;padding:35px 0}
+.beta-card{padding:18px 17px;border-radius:22px;border:1px solid #ffffff28;background:#242531a0;box-shadow:inset 0 1px 1px #fff1;display:grid;gap:12px}
+.beta-card p{color:#c3c4d2;font-size:14px;line-height:1.45;margin:0}
+.beta-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.beta-counts div{display:grid;gap:2px}.beta-counts b{font-size:27px;font-weight:550;color:#f0d7c6}.beta-counts small{font-size:12px;color:#b7bdcd}
+.beta-syncline{display:flex;gap:8px;align-items:center;color:#c0ccdf;font-size:13px;line-height:1.4;margin:0 0 12px}
+.beta-syncdot{flex:none;width:7px;height:7px;border-radius:100%;background:#79b9f4;box-shadow:0 0 9px #79b9f4}
+.beta-syncline[data-state="ok"] .beta-syncdot{background:#75d8b8;box-shadow:0 0 9px #75d8b8}
+.beta-syncline[data-state="error"] .beta-syncdot{background:#ff997d;box-shadow:0 0 9px #ff997d}
+.beta-account-email{overflow-wrap:anywhere;font-size:15px;color:#c6c7d7}
+.beta-account-box{display:grid;gap:9px;margin:14px 0;padding:16px;border:1px solid #ffffff28;border-radius:20px;background:#232430ad}
+.beta-account-box p{margin:0;font-size:13px;line-height:1.45;color:#c0c1cc}
+.beta-account-box h3{margin:0;font-size:17px}
+@media(max-height:700px){.beta-shell{gap:17px}.beta-visual{height:92px}#beta-gate{padding-top:calc(env(safe-area-inset-top,0px) + 20px)}}
+@media(prefers-reduced-motion:reduce){.beta-visual::before,.beta-visual::after{animation:none}}
+
+.beta-syncline .beta-syncdot{margin-right:5px}
