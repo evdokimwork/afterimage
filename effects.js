@@ -22,9 +22,11 @@ function paint(host,kind){
  const canvas=document.createElement('canvas');
  canvas.className='opticalfield field-'+kind;
  canvas.setAttribute('aria-hidden','true');
- const w=canvas.width=540,h=canvas.height=kind==='promo'?300:780;
+ const w=540,h=kind==='promo'?300:780,scale=2;
+ canvas.width=w*scale;canvas.height=h*scale;
  const ctx=canvas.getContext('2d');
  if(!ctx)return;
+ ctx.scale(scale,scale);
  ctx.fillStyle='#09090e';ctx.fillRect(0,0,w,h);
  function glow(x,y,rx,ry,col,alpha,angle=0){
   ctx.save();ctx.translate(w*x,h*y);ctx.rotate(angle);ctx.scale(w*rx,h*ry);
@@ -55,7 +57,18 @@ function paint(host,kind){
   glow(.06,-.12,.52,.33,'#ffd3ec',.84,.32);
   glow(.76,.19,.56,.11,'#22baff',.46,-.72);
  }
- ctx.globalCompositeOperation='overlay';ctx.fillStyle=ctx.createPattern(noise,'repeat');ctx.fillRect(0,0,w,h);
+ // Draw grain at native backing resolution, not at the coarse logical-canvas resolution.
+ // The intensity constant is unchanged. Bake the vertical fade into alpha so even
+ // when Safari scrolls/composites the layer there is no rectangular edge.
+ ctx.setTransform(1,0,0,1,0,0);
+ ctx.globalCompositeOperation='overlay';ctx.fillStyle=ctx.createPattern(noise,'repeat');ctx.fillRect(0,0,canvas.width,canvas.height);
+ if(kind!=='promo'){
+  ctx.globalCompositeOperation='destination-in';
+  const fade=ctx.createLinearGradient(0,0,0,canvas.height);
+  fade.addColorStop(0,'#000');fade.addColorStop(kind==='home'?.42:.40,'#000');fade.addColorStop(.76,'#0002');fade.addColorStop(1,'#0000');
+  ctx.fillStyle=fade;ctx.fillRect(0,0,canvas.width,canvas.height);
+ }
+ ctx.globalCompositeOperation='source-over';
  if(old?.canvas.parentNode===host)old.canvas.replaceWith(canvas);else host.prepend(canvas);
  cache.set(host,{key,canvas});
 }

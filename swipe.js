@@ -511,8 +511,8 @@ function paintField(host,colors,promo){
  const key=(colors||['#31bfd1','#6958c9']).join('|'),old=canvases.get(host);
  if(old?.key===key&&old.canvas.isConnected)return;
  const w=540,h=promo?300:760,c=document.createElement('canvas');
- c.width=w;c.height=h;c.className='sw-light'+(promo?' sw-promo-light':'');c.setAttribute('aria-hidden','true');
- let ctx=c.getContext('2d');if(!ctx)return;
+ const scale=2;c.width=w*scale;c.height=h*scale;c.className='sw-light'+(promo?' sw-promo-light':'');c.setAttribute('aria-hidden','true');
+ let ctx=c.getContext('2d');if(!ctx)return;ctx.scale(scale,scale);
  let seed=3187;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
  ctx.fillStyle='#080a11';ctx.fillRect(0,0,w,h);
  function glow(x,y,rx,ry,col,op){
@@ -553,7 +553,7 @@ function paintField(host,colors,promo){
  ctx.globalCompositeOperation='overlay';ctx.globalAlpha=1;
  let tile=document.createElement('canvas');tile.width=tile.height=160;let tc=tile.getContext('2d'),im=tc.createImageData(160,160);
  for(let i=0;i<im.data.length;i+=4){let n=rnd()+rnd()-1;im.data[i]=im.data[i+1]=im.data[i+2]=n>0?255:0;im.data[i+3]=Math.abs(n)*105*.60}
- tc.putImageData(im,0,0);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,w,h);
+ tc.putImageData(im,0,0);ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle=ctx.createPattern(tile,'repeat');ctx.fillRect(0,0,c.width,c.height);ctx.globalCompositeOperation='source-over';
  host.prepend(c);canvases.set(host,{key,canvas:c});
  if(old?.canvas.isConnected){old.canvas.classList.add('sw-light-out');setTimeout(()=>old.canvas.remove(),mot()?550:0)}
 }

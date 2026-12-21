@@ -20,8 +20,8 @@ const fmt=n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:1});
 const motion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
 const fieldCache=new Map();
 function makeField(promo){
- const c=document.createElement('canvas'),w=promo?520:420,h=promo?260:700;c.width=w;c.height=h;c.className='am-field';c.setAttribute('aria-hidden','true');
- const ctx=c.getContext('2d');if(!ctx)return c;
+ const c=document.createElement('canvas'),w=promo?520:420,h=promo?260:700;const scale=2;c.width=w*scale;c.height=h*scale;c.className='am-field';c.setAttribute('aria-hidden','true');
+ const ctx=c.getContext('2d');if(!ctx)return c;ctx.scale(scale,scale);
  ctx.fillStyle='#100914';ctx.fillRect(0,0,w,h);
  function lamp(x,y,rx,ry,angle,stops){
   ctx.save();ctx.translate(w*x,h*y);ctx.rotate(angle);ctx.scale(w*rx,h*ry);
@@ -35,7 +35,7 @@ function makeField(promo){
  lamp(.86,.64,.50,.10,-.62,[[0,'#ffd3e5'],[.11,'#ff7f9d'],[.40,'#b73581'],[1,'#0000']]);
  lamp(.35,.91,.53,.42,-.45,[[0,'#523d9a'],[.35,'#492144'],[1,'#0000']]);
  ctx.globalCompositeOperation='source-over';
- let seed=81247,im=ctx.getImageData(0,0,w,h),p=im.data;
+ ctx.setTransform(1,0,0,1,0,0);let seed=81247,im=ctx.getImageData(0,0,c.width,c.height),p=im.data;
  for(let i=0;i<p.length;i+=4){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const g=((seed>>>8)/16777216-.5)*36;p[i]+=g;p[i+1]+=g;p[i+2]+=g}
  ctx.putImageData(im,0,0);return c
 }

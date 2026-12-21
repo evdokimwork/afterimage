@@ -1,5 +1,5 @@
 /* AFTERIMAGE heat typography: affine x-only glyph widening, stationary y-axis.
-   Fixed grain texture; no animation/video assets and no catalogue requests. */
+   Fine texture restricted to heated glyphs; no animation/video assets and no catalogue requests. */
 (()=>{
 'use strict';
 const host=document.getElementById('ai-splash');
@@ -42,6 +42,7 @@ function draw(ms){
   el.style.transform=`translate3d(${(x+track*scale*.5).toFixed(2)}px,-50%,0) scaleX(${scale.toFixed(4)})`;
   // Orange incandescence with a cold blue optical fringe, no positional y wobble.
   const e=Math.min(1,h*1.35);
+  el.style.setProperty('--heat-grain',(e*.25).toFixed(3));
   el.style.color=`rgb(255,${Math.round(250-39*e)},${Math.round(246-127*e)})`;
   el.style.textShadow=`-.7px 0 ${1.4+e*1.7}px rgba(113,225,255,${.10+.82*e}),.7px 0 ${1.6+e*2.7}px rgba(255,172,78,${.1+.92*e}),0 0 ${4+e*6}px rgba(255,91,15,${.04+.95*e}),0 0 ${8+e*12}px rgba(16,155,255,${.08+.94*e}),0 0 ${13+e*16}px rgba(52,192,255,${.025+.32*e})`;
   x+=cell[i]*ratio;
