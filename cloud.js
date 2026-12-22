@@ -1,11 +1,11 @@
-/* AFTERIMAGE 1.0 BETA 1. Client-only gateway. No privileged keys, no open signup.
+/* AFTERIMAGE 1.0 BETA 3. Client-only gateway. No privileged keys, no open signup.
    Only a verified Auth session + ai_beta_claim_access may load the application. */
 (()=>{
 'use strict';
 const ORIGIN='https://uxlhparwcbhvlqhfhgra.supabase.co';
 const KEY='sb_publishable_TPZGa_Es2-n0ma8_U3IPyw_goZ5eoXU';
 const HOME='https://evdokimwork.github.io/afterimage/';
-const VERSION='1.0.0-beta.2', TOKEN_KEY='ai-beta-session-v1', PREFIX='ai-beta-account-v1:';
+const VERSION='1.0.0-beta.3', TOKEN_KEY='ai-beta-session-v1', PREFIX='ai-beta-account-v1:';
 const legacyKeys=['af-data','af-settings','af-swipe-dismissed'];
 const raw=window.localStorage, q=s=>document.querySelector(s), jsonCopy=v=>JSON.parse(JSON.stringify(v));
 let session=null, member=null, ownerId=null, state=null, stateKey='', lastDisk=null;
@@ -71,6 +71,12 @@ async function validate({persist=true}={}){
  if(!validUuid(u?.id)||!u.email_confirmed_at)throw err('Unverified account',403);
  if(session.user_id&&session.user_id!==u.id)throw err('Account changed',403);
  session.user_id=u.id;
+ const requiresPassword=await rpc('ai_beta_password_status');
+ if(requiresPassword===true){
+  member={id:u.id,email:String(u.email||''),role:'tester',requiresPassword:true};
+  return member;
+ }
+ if(requiresPassword!==false)throw err('Invalid password status',503);
  const access=await rpc('ai_beta_claim_access');
  if(!access?.active||!['owner','tester'].includes(access.role))throw err('No beta membership',403);
  member={id:u.id,email:String(u.email||''),role:access.role};
@@ -234,7 +240,11 @@ async function enter(){
  if(entering||started)return;
  entering=true;mode='loading';renderGate();
  try{
-  await validate();ownerId=member.id;stateKey=PREFIX+ownerId;lastDisk=raw.getItem(stateKey);
+  await validate();
+  if(member.requiresPassword){
+   mode='firstpass';gateMessage='';emailDraft=member.email;renderGate();return;
+  }
+  ownerId=member.id;stateKey=PREFIX+ownerId;lastDisk=raw.getItem(stateKey);
   state=lastDisk?JSON.parse(lastDisk):empty();
   if(!Array.isArray(state.records)||!Array.isArray(state.queue)||!state.settings||!Array.isArray(state.dismissed))throw Error('Invalid local account cache');
   const cloud=await loadCloud();
@@ -269,13 +279,13 @@ async function launch(){
  if(started)return;
  started=true;clearTimeout(timer);
  try{
-  for(const name of ['achievements.js','app.js','effects.js','swipe.js','mark.js','social.js']){
+  for(const name of ['achievements.js','app.js','effects.js','swipe.js','mark.js','social.js','tour.js']){
    await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=name+'?v='+VERSION;s.async=false;s.onload=resolve;s.onerror=()=>reject(Error('App resource unavailable'));document.body.append(s)});
   }
   document.documentElement.classList.remove('beta-locked');q('#beta-gate').hidden=true;
   if(typeof window.render==='function')window.render();window.dispatchEvent(new Event('resize'));
   visibleCheck=Date.now();setStatus(pending()?'wait':'ok',pending()?'Изменения сохранены на устройстве':'Синхронизировано');
-  if(pending())schedule(100);
+  if(pending())schedule(100);window.AfterimageTour?.maybeStart();
  }catch(e){started=false;mode='restart';gateMessage='Не удалось загрузить приложение. Библиотека сохранена. Обнови страницу.';renderGate()}
 }
 const lockIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
@@ -288,7 +298,8 @@ function renderGate(){
  else if(mode==='migrate')content='<div class="beta-intro"><h1>Твоя история<br>остаётся с тобой.</h1><p>Найдена библиотека предыдущей версии на этом устройстве.</p></div><div class="beta-card"><div class="beta-counts"><div><b id="beta-found-count">0</b><small>Произведений</small></div><div><b id="beta-found-rated">0</b><small>Личных оценок</small></div></div><p>Профиль, любимые фильмы, оценки, статусы и достижения переедут в твой аккаунт. Исходная копия останется на телефоне.</p></div><button type="button" class="beta-action" data-beta="import">Перенести библиотеку</button><button type="button" class="beta-secondary" data-beta="backup">Скачать резервную копию</button><button type="button" class="beta-quiet" data-beta="skip">Начать без переноса</button>';
  else if(mode==='restart')content='<div class="beta-intro"><h1>Нужна перезагрузка</h1></div><button class="beta-action" data-beta="reload">Обновить</button>';
  else if(mode==='reset')content='<div class="beta-intro"><h1>Восстановление<br>пароля.</h1><p>Введи адрес, по которому был создан аккаунт.</p></div><form class="beta-form" id="beta-form"><label>Электронная почта<input id="beta-email" type="email" autocomplete="email" required></label><button class="beta-action" type="submit">Получить письмо</button><button type="button" class="beta-quiet" data-beta="signin">Вернуться ко входу</button></form>';
- else if(mode==='setpass')content='<div class="beta-intro"><h1>Новый пароль.</h1><p>Задай пароль для своего аккаунта AFTERIMAGE.</p></div><form class="beta-form" id="beta-form"><label>Пароль<input id="beta-password" type="password" minlength="8" autocomplete="new-password" placeholder="Не менее 8 символов" required></label><label>Повтори пароль<input id="beta-repeat" type="password" minlength="8" autocomplete="new-password" required></label><button class="beta-action" type="submit">Сохранить пароль</button><button class="beta-quiet" type="button" data-beta="cancel">Отмена</button></form>';
+ else if(mode==='firstpass')content='<div class="beta-intro"><h1>Твой личный пароль.</h1><p>Ты вошёл по временному паролю. Замени его своим, чтобы открыть AFTERIMAGE.</p></div><form class="beta-form" id="beta-form"><label>Временный пароль<input id="beta-current" type="password" autocomplete="current-password" required></label><label>Новый пароль<input id="beta-password" type="password" minlength="12" autocomplete="new-password" placeholder="Не менее 12 символов" required></label><label>Повтори пароль<input id="beta-repeat" type="password" minlength="12" autocomplete="new-password" required></label><button class="beta-action" type="submit">Сохранить и войти</button><button type="button" class="beta-quiet" data-beta="cancel">Выйти</button></form>';
+ else if(mode==='setpass')content='<div class="beta-intro"><h1>Новый пароль.</h1><p>Задай пароль для своего аккаунта AFTERIMAGE.</p></div><form class="beta-form" id="beta-form"><label>Пароль<input id="beta-password" type="password" minlength="12" autocomplete="new-password" placeholder="Не менее 12 символов" required></label><label>Повтори пароль<input id="beta-repeat" type="password" minlength="12" autocomplete="new-password" required></label><button class="beta-action" type="submit">Сохранить пароль</button><button class="beta-quiet" type="button" data-beta="cancel">Отмена</button></form>';
  else content='<div class="beta-intro"><h1>Войти в свой мир.</h1><p>Войди, чтобы открыть свою библиотеку.</p></div><form class="beta-form" id="beta-form"><label>Электронная почта<input id="beta-email" type="email" autocomplete="username" inputmode="email" placeholder="name@example.com" required></label><label>Пароль<span class="beta-pass"><input id="beta-password" type="password" autocomplete="current-password" placeholder="Твой пароль" required><button type="button" data-beta="showpass" aria-label="Показать пароль">Показать</button></span></label><button class="beta-action" type="submit">Войти</button><button class="beta-quiet" type="button" data-beta="reset">Забыли пароль?</button></form>';
  gate.innerHTML='<div class="beta-shell"><span class="beta-wordmark">AFTERIMAGE.</span><div class="beta-visual" aria-hidden="true"><i></i></div>'+content+'<p class="beta-message" role="status"></p>'+footer+'</div>';
  const inp=q('#beta-email');if(inp)inp.value=emailDraft;
@@ -313,6 +324,7 @@ async function reset(email){
  finally{busy(false)}
 }
 async function setPassword(password,repeat){
+ if(password.length<12){setGateError('Новый пароль должен содержать минимум 12 символов.');return}
  if(password!==repeat){setGateError('Пароли не совпадают.');return}
  setGateError('');busy(true);
  try{
@@ -321,6 +333,66 @@ async function setPassword(password,repeat){
   gateMessage='';await enter();
  }catch(e){setGateError(publicError(e))}
  finally{busy(false)}
+}
+function passwordProblem(current,password,repeat){
+ if(password.length<12)return 'Новый пароль должен содержать минимум 12 символов.';
+ if(password!==repeat)return 'Пароли не совпадают.';
+ if(password===current)return 'Новый пароль должен отличаться от предыдущего.';
+ return '';
+}
+async function reauthenticate(email,password){
+ const oldId=session?.user_id;
+ const result=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});
+ const next=sessionFrom(result);
+ if(!next.user_id||next.user_id!==oldId)throw err('Account changed',403);
+ session=next;storeSession();
+ // Invalidate refresh tokens of other sessions; already issued access tokens can expire normally.
+ try{await authed('/auth/v1/logout?scope=others',{method:'POST'})}catch{}
+}
+async function firstPassword(current,password,repeat){
+ const problem=passwordProblem(current,password,repeat);
+ if(problem){setGateError(problem);return}
+ busy(true);setGateError('');
+ let changed=false;
+ try{
+  const verified=await validate({persist:false});
+  if(verified.requiresPassword){
+   await authed('/auth/v1/user',{method:'PUT',body:{password,current_password:current}});
+   changed=true;
+  }
+  await reauthenticate(verified.email,password);
+  gateMessage='';await enter();
+ }catch(e){
+  if(changed){
+   clearSession();mode='signin';gateMessage='Пароль изменён. Войди с новым паролем.';renderGate();
+  }else setGateError(e.status===400||e.status===401||e.status===422?'Проверь временный пароль и требования к новому паролю.':publicError(e));
+ }finally{busy(false)}
+}
+let changingPassword=false;
+function passwordPage(){
+ if(!started||!member)return;
+ settingsSection('Изменить пароль','<div class="beta-account-box"><form class="beta-form" id="beta-change-password"><label>Текущий пароль<input id="beta-change-current" type="password" autocomplete="current-password" required></label><label>Новый пароль<input id="beta-change-new" type="password" minlength="12" autocomplete="new-password" placeholder="Не менее 12 символов" required></label><label>Повтори новый пароль<input id="beta-change-repeat" type="password" minlength="12" autocomplete="new-password" required></label><button class="beta-action" type="submit">Сохранить пароль</button><p class="beta-message" id="beta-change-message" role="status"></p></form></div><button class="beta-secondary" data-beta="account">К аккаунту</button>');
+}
+async function changePassword(form){
+ if(changingPassword||!member||!started)return;
+ const current=q('#beta-change-current').value,password=q('#beta-change-new').value,repeat=q('#beta-change-repeat').value;
+ const show=message=>{let el=form.querySelector('#beta-change-message');if(el)el.textContent=message};
+ const problem=passwordProblem(current,password,repeat);
+ if(problem){show(problem);return}
+ changingPassword=true;form.querySelectorAll('input,button').forEach(el=>el.disabled=true);show('Сохраняем…');
+ let changed=false;
+ try{
+  const verified=await validate();
+  if(verified.requiresPassword)throw err('Password setup required',403);
+  await authed('/auth/v1/user',{method:'PUT',body:{password,current_password:current}});
+  changed=true;
+  await reauthenticate(verified.email,password);
+  await validate();
+  form.reset();show('Пароль изменён.');
+ }catch(e){
+  if(changed){alert('Пароль изменён. Войди с новым паролем.');lockAndReload();return}
+  show(e.status===400||e.status===401||e.status===422?'Проверь текущий пароль и требования к новому паролю.':publicError(e));
+ }finally{changingPassword=false;form.querySelectorAll('input,button').forEach(el=>el.disabled=false)}
 }
 async function logout(){
  if(pending()){
@@ -334,21 +406,91 @@ function accountPage(){
  if(!started||!member)return;
  const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const title=member.role==='owner'?'Владелец':'Участник закрытой беты';
- settingsSection('Аккаунт', '<div class="beta-account-box"><h3>'+title+'</h3><span class="beta-account-email">'+escape(member.email)+'</span><div class="beta-syncline" id="ai-sync-line" data-state="'+syncState+'"><span class="beta-syncdot"></span><span>'+escape(syncText)+'</span></div><p>Библиотека, профиль и достижения сохраняются в твоём аккаунте. Ключи каталогов остаются на устройстве.</p><button class="beta-secondary" data-beta="sync">Синхронизировать</button><button class="beta-secondary" data-beta="account-backup">Резервная копия аккаунта</button>'+(member.role==='owner'&&hasLegacy(readLegacy())?'<button class="beta-secondary" data-beta="backup">Копия старой библиотеки</button>'+(!state.records.length&&state.legacyChoice!=='imported'?'<button class="beta-secondary" data-beta="late-import">Перенести старую библиотеку</button>':''):'')+'</div>'+(member.role==='owner'?'<div class="beta-account-box"><h3>Closed Beta · 100 мест</h3><p>Пока тестируем аккаунт владельца. Отправка приглашений и список участников появятся после проверки доступа и почты.</p></div>':'')+'<button class="beta-secondary" data-beta="logout">Выйти из аккаунта</button>');
+ settingsSection('Аккаунт', '<div class="beta-account-box"><h3>'+title+'</h3><span class="beta-account-email">'+escape(member.email)+'</span><div class="beta-syncline" id="ai-sync-line" data-state="'+syncState+'"><span class="beta-syncdot"></span><span>'+escape(syncText)+'</span></div><p>Библиотека, профиль и достижения сохраняются в твоём аккаунте. Ключи каталогов остаются на устройстве.</p><button class="beta-secondary" data-beta="change-password">Изменить пароль</button><button class="beta-secondary" data-beta="sync">Синхронизировать</button><button class="beta-secondary" data-beta="account-backup">Резервная копия аккаунта</button>'+(member.role==='owner'&&hasLegacy(readLegacy())?'<button class="beta-secondary" data-beta="backup">Копия старой библиотеки</button>'+(!state.records.length&&state.legacyChoice!=='imported'?'<button class="beta-secondary" data-beta="late-import">Перенести старую библиотеку</button>':''):'')+'</div>'+(member.role==='owner'?'<div class="beta-account-box"><h3>Closed Beta · 100 мест</h3><p>Открывай доступ конкретным людям и управляй участниками.</p><button class="beta-secondary" data-beta="members">Участники бета-теста</button></div>':'')+'<button class="beta-secondary" data-beta="logout">Выйти из аккаунта</button>');
+}
+const adminEsc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let adminSeq=0,adminBusy=false;
+function memberPanel(){
+ if(!started||member?.role!=='owner')return;
+ const seq=++adminSeq;
+ settingsSection('Закрытая бета','<div class="beta-account-box"><h3>Участники</h3><p id="beta-member-count">Загружаем…</p><div class="beta-seat-track" aria-hidden="true"><i id="beta-seat-fill"></i></div><p>Создай пользователя в Supabase с временным паролем, затем укажи ту же почту здесь. Доступ откроется после смены пароля.</p><button class="beta-secondary" type="button" data-beta="copy-auth-link">Скопировать ссылку на Supabase</button><form id="beta-member-form" class="beta-form"><label>Электронная почта<input id="beta-member-email" type="email" placeholder="name@example.com" autocomplete="off" required></label><button class="beta-action" type="submit">Выдать доступ</button></form><p id="beta-member-message" class="beta-message" role="status"></p></div><button class="beta-secondary" data-beta="copy-app-link">Скопировать ссылку на AFTERIMAGE</button><div id="beta-member-list" class="beta-member-list"></div><button class="beta-secondary" data-beta="account">К аккаунту</button>');
+ q('#beta-member-form').dataset.seq=String(seq);
+ loadMembers(seq);
+}
+function adminMessage(message){
+ const el=q('#beta-member-message');if(el)el.textContent=message;
+}
+async function loadMembers(seq=adminSeq){
+ try{
+  const result=await rpc('ai_beta_members');if(seq!==adminSeq||!q('#beta-member-list'))return;
+  const list=Array.isArray(result?.members)?result.members:[];
+  const occupied=list.filter(m=>m.state==='pending'||m.state==='active').length;
+  q('#beta-member-count').textContent=occupied+' / 100 мест занято';
+  q('#beta-seat-fill').style.width=Math.min(100,occupied)+'%';
+  q('#beta-member-list').innerHTML=list.length?list.map((m,i)=>'<div class="beta-member-row"><div><b>'+adminEsc(m.email)+'</b><small>'+({'pending':'Ожидает первого входа','active':'Активен','revoked':'Доступ отозван'}[m.state]||'—')+'</small></div>'+(m.state==='pending'||m.state==='active'?'<button type="button" data-beta="revoke" data-email="'+adminEsc(m.email)+'">Отозвать</button>':'')+'</div>').join(''):'<p class="beta-empty">Пока нет участников.</p>';
+ }catch(e){if(seq===adminSeq)adminMessage('Не удалось загрузить список. Открой раздел снова.')}
+}
+async function admitTester(form){
+ if(adminBusy||member?.role!=='owner')return;
+ const email=q('#beta-member-email').value.trim().toLowerCase(),seq=adminSeq;
+ if(!email||!form.checkValidity())return;
+ adminBusy=true;form.querySelectorAll('input,button').forEach(e=>e.disabled=true);adminMessage('Проверяем аккаунт…');
+ try{
+  await rpc('ai_beta_prepare_tester',{invited_email:email});
+  if(seq!==adminSeq||!form.isConnected)return;
+  form.reset();adminMessage('Доступ подготовлен. Отправь участнику ссылку и его временный пароль.');await loadMembers(seq);
+ }catch(e){if(seq===adminSeq)adminMessage(e.status===400?'Не удалось выдать доступ. Проверь, что аккаунт с этой почтой создан и подтверждён в Supabase, и есть свободное место.':publicError(e))}
+ finally{adminBusy=false;form.querySelectorAll('input,button').forEach(e=>e.disabled=false)}
+}
+async function revokeTester(target){
+ if(adminBusy||member?.role!=='owner')return;
+ const email=target.dataset.email,seq=adminSeq;
+ if(!confirm('Отозвать доступ у '+email+'? Библиотека сохранится, но пользователь не сможет войти.'))return;
+ adminBusy=true;target.disabled=true;
+ try{await rpc('ai_beta_revoke_email',{invited_email:email});if(seq===adminSeq){adminMessage('Доступ отозван.');await loadMembers(seq)}}
+ catch(e){if(seq===adminSeq)adminMessage(publicError(e))}
+ finally{adminBusy=false;target.disabled=false}
+}
+async function copyLink(link){
+ try{await navigator.clipboard.writeText(link);adminMessage('Ссылка скопирована.')}
+ catch{adminMessage(link)}
+}
+async function tourState(action){
+ if(!started||!member||member.requiresPassword)throw err('Account locked',403);
+ const key='ai-beta-tour-v1:'+member.id;
+ if(action==='finish'){
+  try{raw.setItem(key,'done')}catch{}
+  return await rpc('ai_beta_tour',{action:'finish'});
+ }
+ const done=await rpc('ai_beta_tour',{action:'status'});
+ if(done===false&&raw.getItem(key)==='done'){
+  try{await rpc('ai_beta_tour',{action:'finish'})}catch{}
+  return true;
+ }
+ return done;
 }
 document.addEventListener('submit',e=>{
+ if(e.target.id==='beta-member-form'){e.preventDefault();admitTester(e.target);return}
+ if(e.target.id==='beta-change-password'){e.preventDefault();changePassword(e.target);return}
  if(e.target.id!=='beta-form')return;e.preventDefault();
  if(gateBusy)return;
  emailDraft=q('#beta-email')?.value.trim()||emailDraft;
  const password=q('#beta-password')?.value||'';
  if(mode==='signin')login(emailDraft,password);
  if(mode==='reset')reset(emailDraft);
+ if(mode==='firstpass')firstPassword(q('#beta-current')?.value||'',password,q('#beta-repeat')?.value||'');
  if(mode==='setpass')setPassword(password,q('#beta-repeat')?.value||'');
 });
 document.addEventListener('click',e=>{
  const target=e.target.closest('[data-beta],[data-extra="cloudaccount"]');if(!target)return;
  if(target.dataset.extra==='cloudaccount'){accountPage();return}
  const a=target.dataset.beta;
+ if(a==='members'){memberPanel();return}
+ if(a==='revoke'){revokeTester(target);return}
+ if(a==='copy-auth-link'){copyLink('https://supabase.com/dashboard/project/uxlhparwcbhvlqhfhgra/auth/users');return}
+ if(a==='copy-app-link'){copyLink(HOME);return}
+ if(a==='change-password'){passwordPage();return}
+ if(a==='account'){accountPage();return}
  if(a==='showpass'){const input=q('#beta-password');input.type=input.type==='password'?'text':'password';target.textContent=input.type==='password'?'Показать':'Скрыть';target.setAttribute('aria-label',input.type==='password'?'Показать пароль':'Скрыть пароль');return}
  if(a==='reset'||a==='signin'){emailDraft=q('#beta-email')?.value.trim()||emailDraft;mode=a;gateMessage='';renderGate()}
  if(a==='cancel'){clearSession();mode='signin';gateMessage='';renderGate()}
@@ -363,7 +505,7 @@ document.addEventListener('click',e=>{
 });
 async function checkAccess(){
  if(!started||checkTask)return;
- checkTask=(async()=>{try{await validate();visibleCheck=Date.now();if(pending())schedule(100)}catch(e){
+ checkTask=(async()=>{try{await validate();if(member.requiresPassword){lockAndReload();return}visibleCheck=Date.now();if(pending())schedule(100)}catch(e){
   if(e.status===401||e.status===403){lockAndReload();return}
   // A network failure cannot approve access; after five minutes require a fresh connection.
   if(Date.now()-visibleCheck>300000){document.documentElement.classList.add('beta-locked');started=false;location.reload()}
@@ -375,7 +517,7 @@ document.addEventListener('visibilitychange',onVisible);
 window.addEventListener('online',()=>{if(started)checkAccess()});
 window.addEventListener('storage',e=>{if(e.key===TOKEN_KEY&&started){const latest=read(TOKEN_KEY,null);if(!latest||latest.user_id!==ownerId){document.documentElement.classList.add('beta-locked');started=false;location.reload()}}});
 setInterval(()=>{if(started&&document.visibilityState==='visible')checkAccess()},120000);
-window.AfterimageCloud={storage,flush,accountPage,social:(cmd,a={})=>{if(!started||!member)throw err('Account locked',403);return rpc('ai_social',{cmd,a})}};
+window.AfterimageCloud={storage,flush,accountPage,tourState,social:(cmd,a={})=>{if(!started||!member)throw err('Account locked',403);return rpc('ai_social',{cmd,a})}};
 function authCallback(){
  const p=new URLSearchParams(location.hash.slice(1));
  if(p.has('access_token')||p.has('error')||p.has('error_description')){
